@@ -1,0 +1,34 @@
+/**
+ * Example strategy: keep a position centred on the pool's price.
+ *
+ * When the active bin has drifted more than `maxDriftBins` from the middle of
+ * the position's range, re-lay the same number of bins around the active bin
+ * with one token-free move. It is a pattern to copy, not a recommendation:
+ * the right drift threshold depends on the pair, the bin step and fees, and is
+ * the caller's to choose.
+ */
+import type {Shape} from '../client/intent.js';
+import type {Strategy} from './strategy.js';
+
+export type RecentreOnDriftConfig = {
+  /** Act when the active bin is more than this many bins from the range's middle. */
+  maxDriftBins: number;
+  /** Shape of the re-laid range. Default `spot`. */
+  shape?: Shape;
+  /** Reinvest earned fees in the same move. Default false. */
+  compoundFees?: boolean;
+};
+
+export const recentreOnDrift: Strategy<RecentreOnDriftConfig> = {
+  name: 'recentre-on-drift',
+  describe: config => `Re-centres the position on the pool's active bin with one token-free move when the active bin is more than ${config.maxDriftBins} bins from the middle of the position's range.`,
+  async decide({magpi, target, summary}, config) {
+    if (!Number.isInteger(config.maxDriftBins) || config.maxDriftBins < 0) throw new Error('maxDriftBins must be a whole number of bins');
+    if (!summary?.range) return {action: 'hold', reason: 'The position holds no liquidity.'};
+    const {lowerBin, upperBin, activeBin} = summary.range;
+    const middle = Math.floor((lowerBin + upperBin) / 2), drift = Math.abs(activeBin - middle);
+    if (drift <= config.maxDriftBins) return {action: 'hold', reason: `The active bin ${activeBin} is ${drift} bins from the range's middle (${middle}); the limit is ${config.maxDriftBins}.`};
+    const plan = await magpi.plan.recentre({...target, shape: config.shape, compoundFees: config.compoundFees});
+    return {action: 'act', reason: `The active bin ${activeBin} is ${drift} bins from the range's middle (${middle}), over the limit of ${config.maxDriftBins}.`, plan};
+  },
+};

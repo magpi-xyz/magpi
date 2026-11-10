@@ -1,0 +1,67 @@
+{
+  "name": "@magpi/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript SDK and market-making harness for the Magpi liquidity program on Solana",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20.18"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    },
+    "./client": {
+      "types": "./dist/src/client/index.d.ts",
+      "import": "./dist/src/client/index.js"
+    },
+    "./analytics": {
+      "types": "./dist/src/analytics/index.d.ts",
+      "import": "./dist/src/analytics/index.js"
+    },
+    "./strategies": {
+      "types": "./dist/src/strategies/index.d.ts",
+      "import": "./dist/src/strategies/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/src/index.d.ts",
+      "import": "./dist/core/src/index.js"
+    },
+    "./core/*": {
+      "types": "./dist/core/src/*.d.ts",
+      "import": "./dist/core/src/*.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "AGENTS.md",
+    "LICENSE",
+    "docs"
+  ],
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts core/tests/*.test.ts",
+    "test:package": "node tools/test-package.mjs",
+    "check:core": "node tools/check-core.mjs",
+    "check:boundary": "node tools/check-boundary.mjs",
+    "check": "npm run check:core && npm run check:boundary && npm run typecheck && npm test && npm run test:package"
+  },
+  "dependencies": {
+    "@solana/kit": "8.0.0",
+    "@solana/web3.js": "1.98.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.6",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "jayson": "5.0.0"
+  }
+}

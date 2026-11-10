@@ -1,0 +1,168 @@
+{
+  "commit": "6c75e9fd77130532b26e591743bcaa3da6ac107a",
+  "sdkPackageSha256": "0629fcb6508bcac17f3551152f0ccf292c4b6b1e3670112381f690460a5a2c86",
+  "note": "Generated. core/ is exported from the upstream Magpi SDK at this commit; tools/check-core.mjs verifies every file against the hashes below.",
+  "files": {
+    "core/tests/claims.test.ts": {
+      "mode": "copy",
+      "upstreamSha256": "180580e6ccc16d36852d625f0f8166f549d788ea0b643634b5b048a7e54e940a",
+      "sha256": "5c71a313ceb2f27cc7f79e4bc4d7afb4fa1982262a6252785de42a7037071ff5"
+    },
+    "core/tests/rent-minimal.test.ts": {
+      "mode": "copy",
+      "upstreamSha256": "dfeecafbe3e0da7062f1f4360565508a2281c46c174304385f3b9df5b185f9e0",
+      "sha256": "fd785b4bf007e0ada5c7a7d23ea2cb7e9178628e255ab7d3dcc1c1c182d58a13"
+    },
+    "core/tests/support/synthetic-market.ts": {
+      "mode": "copy",
+      "upstreamSha256": "4631772fb49afe82e291d52b1a9317f41935135537f7797b4285f549ebb6c97e",
+      "sha256": "f06e30347dee10bc4c0b6d997488fc5f6c51dbc32d127e9c9847193bbca899ca"
+    },
+    "core/src/agent-diagnostics.ts": {
+      "mode": "copy",
+      "upstreamSha256": "753bd0db1a59389ef7530c3f7f5c0d9ac1a77bb34c842e05125b07851e294681",
+      "sha256": "ac734f40a34b58cde522817967c6463ad9519760a844e0c22d53b61c29e98206"
+    },
+    "core/src/agent-plan.ts": {
+      "mode": "copy",
+      "upstreamSha256": "df6551e2856348e8bf849b0387434ea23d49ec4a901a45263619d2d8c3873c30",
+      "sha256": "0e0123f09b414b469ca5eaf39b371a187f3bf6464797ac54d9dbdac1c081a80b"
+    },
+    "core/src/atomic-transaction.ts": {
+      "mode": "copy",
+      "upstreamSha256": "82ebac43d6e53f9ff3d1da97614d824a1bfcd98e36eae1de04e572deeab8c1ac",
+      "sha256": "49adc154423912893b6fb1af2b4095ba8908800a17d1538c63b539fe140c92b7"
+    },
+    "core/src/bin-placement.ts": {
+      "mode": "copy",
+      "upstreamSha256": "c3cbd85e2cf65fcb0f0ed49bba68528d6dbc357d1a51a98a2593246debb182f4",
+      "sha256": "f01f39d6df8d10201cd9a17bde5a58a60b3fafce28b5e70e6271c2d60a78303b"
+    },
+    "core/src/claims.ts": {
+      "mode": "copy",
+      "upstreamSha256": "b7beb72732dacae9368f7896db6fa0c656aeea1beea57d9c55d2cab7ac72f23f",
+      "sha256": "8b73c15f2fa313111db445c0f5563bbb86e817a61be43e79f604898c6cc8a508"
+    },
+    "core/src/compound.ts": {
+      "mode": "copy",
+      "upstreamSha256": "abe575fca998dfff5c791eaf943cf963f76d367415c988e21d81f8c9496d57d8",
+      "sha256": "646fb91d8872a373730f71bb80dcd698c950b972eaefcb3994a5e5d95185a4dd"
+    },
+    "core/src/creation.ts": {
+      "mode": "copy",
+      "upstreamSha256": "ee8d68fb98cf0c8f55097ed113cdf52a8b7ce14d6caf64d26e6ec1fa39dbc12d",
+      "sha256": "b2485abb4f8c92da471e73fbf94c8691b0b71bc6e7e25f7317c60d06ee781021"
+    },
+    "core/src/entry-floor.ts": {
+      "mode": "copy",
+      "upstreamSha256": "c063d8bf4a26b79dad7553d0a00f68dc695cfcfff686e2013291e13d823e2ac3",
+      "sha256": "fb3043695b28670749a07932842267432abe386bce932d5be99440ed8694a7d9"
+    },
+    "core/src/events.ts": {
+      "mode": "copy",
+      "upstreamSha256": "e9a97bad17ba0ab8c648b5af7035b4af68fe79534681540e90ba3cd0fc24fae6",
+      "sha256": "a1361fcfc8284e46066fcd58f3e212b0fb1375313a505ba52903b7d0650225bc"
+    },
+    "core/src/exact-storage.ts": {
+      "mode": "copy",
+      "upstreamSha256": "9ffcd5978d896fb39152a111ca9c27d3402112419d4f2fbbe9fd90411db40947",
+      "sha256": "27f49a98f99f1dea5ede0afdd3a06d423b31b571e2e1eba0ceca7d55563eef15"
+    },
+    "core/src/exit.ts": {
+      "mode": "copy",
+      "upstreamSha256": "23472a00c2347fa1289afcf2b3c1d365353d03d4a76e99162ddc6472b1c62ccb",
+      "sha256": "7499028244b167f2d498fc2ef4c4aec21dc343c3bbe105e8856351f620302b00"
+    },
+    "core/src/funding-tax.ts": {
+      "mode": "copy",
+      "upstreamSha256": "cda65be1f51e1d74eacb199b468d97e4ef1bfcac907963933efedbaccad51790",
+      "sha256": "ab53151afbe48aaddce83e13ca0ec371cca9d0762fb3e9ec50a7e1b5ebab44c5"
+    },
+    "core/src/idl.ts": {
+      "mode": "copy",
+      "upstreamSha256": "2d451d05384c6cff06a9f23df145339f4e2f3df5c24e4fca54e7d9a9c8f0284f",
+      "sha256": "5216d2e2c91dfc604243a2c6e8a0a23076678dd56d88618ddc2afe1662901fef"
+    },
+    "core/src/index.ts": {
+      "mode": "pick",
+      "upstreamSha256": "41f55b42913e0019270a3556607f9236ecb840803c9bda51e4457f99cd67327d",
+      "sha256": "04c45d88fcd0081a3e988b5a68d42cc87d905f07dd15543acfd812b4cddfb064"
+    },
+    "core/src/instruction-params.ts": {
+      "mode": "copy",
+      "upstreamSha256": "d546f240879bb2cd69a407629a1e30bb02b5ed7bd7b0a7d273f93a2408a29064",
+      "sha256": "b0c2fff4f39b548206eae2aa43424dc7d459469f1e7391ec1d46a3a15e1d815d"
+    },
+    "core/src/lp-lifecycle.ts": {
+      "mode": "copy",
+      "upstreamSha256": "95e4c3b67d334035d6aefcd59ff96842eed407f008a31d2c380fa496cb217b26",
+      "sha256": "faea1b5d05a8f190f029c704eadad4248e4b3efe78fa9b580497645350cfdcdd"
+    },
+    "core/src/management.ts": {
+      "mode": "copy",
+      "upstreamSha256": "9dd63cf4c898db136144b06d0b4f143f8bb38fb30f89c0e2ab5c935439b90731",
+      "sha256": "3ab348c79c0620a0724f82b4e6afd787975b046eb2ad3dff16c46a4e134e4d70"
+    },
+    "core/src/market.ts": {
+      "mode": "copy",
+      "upstreamSha256": "8a3f86781b2e62d66e548ccaa966090fa3f8cfd5d6cf04c45d2ae698417ab7c7",
+      "sha256": "8a0f32f4736b2e891b79b6ea812fdee5ecfffc97aa0c127a8abb2f9779847791"
+    },
+    "core/src/page-allocation.ts": {
+      "mode": "pick",
+      "upstreamSha256": "9e46f6d640c3c6e9c19c4392ee5c480bf4583443a2aa103dd0e424b9e42a0630",
+      "sha256": "21932dd4a07e0064e484fab60eee8621108b5ce3f8e8ffb5afbd4f03a3a760d4"
+    },
+    "core/src/page-capacity.ts": {
+      "mode": "copy",
+      "upstreamSha256": "532714c5098f60f1dd88e3d5275364362ce32912d777a52497e8485cf24a72db",
+      "sha256": "45fa3dcd80ff3c4c54f1020bafa2d5dfe3d80316e37aa71cb02907a69b8b16a6"
+    },
+    "core/src/rent-minimal.ts": {
+      "mode": "copy",
+      "upstreamSha256": "995560c3f27db350b290412335d0762c942dd55a4ac5243e949bb5194c497448",
+      "sha256": "bacb799e5ee7c66f83728b169c795e85008760d054cada00ff0ccba78b54da62"
+    },
+    "core/src/rent.ts": {
+      "mode": "copy",
+      "upstreamSha256": "694849d262cbae59f2f0df421679811cb8aae3420d2d593bd37b9a2c3f66745e",
+      "sha256": "f1bcaf1b396010f9cefe89f970e9579d2cdbfe06ccb5c00a6e8945c14a51f215"
+    },
+    "core/src/state.ts": {
+      "mode": "pick",
+      "upstreamSha256": "262a18107c84dedf862f3ad7d2cfce4a239702643039ccb8ab75ffa1bb1fe75f",
+      "sha256": "cd0497f17b072a343bdee2ce8b86adfbfec83a7a5f8c359963342e19830f1ce3"
+    },
+    "core/src/strategy.ts": {
+      "mode": "pick",
+      "upstreamSha256": "e4c9825604991dd4439e05c80b271646438665ef1adfa1bd0e6620f0f751c13f",
+      "sha256": "955f52bcc29d8805e524b07db6044b2e05cb71b24ac9ff15eaa3cf89ae9bad53"
+    },
+    "core/src/sync.ts": {
+      "mode": "copy",
+      "upstreamSha256": "3d288aa81324162116e91fa0394dec75a5ff172e1683090a725ecda2e03fe2a0",
+      "sha256": "afec9cae53a5305dc9ac38c8b51e6c6f5d9fe0f27308fadd8929a71189f83e47"
+    },
+    "core/src/token-badge.ts": {
+      "mode": "pick",
+      "upstreamSha256": "15bf31953a8036091185d65785362086a31668a9b30cf7e4d782d0d4bd95f5e0",
+      "sha256": "2aa9b409cd0049bad6f462788ca13923cdf56239fc31d5c01f78c14a09e93f28"
+    },
+    "core/src/token-hooks.ts": {
+      "mode": "copy",
+      "upstreamSha256": "29853d98f94b932bc2e751b50353b791c059744ae6378d8cefc569c2842eb2e0",
+      "sha256": "8b873e8a461df1567cd99bd90e13e68410ae9194d6b6c2f525bf0ad4ef264dd6"
+    },
+    "core/src/v1.ts": {
+      "mode": "copy",
+      "upstreamSha256": "e5241244995419b46316d0d9901dd9cea154710a8d5fa476ed15e6f8da0a3993",
+      "sha256": "b369f2190e4752969a38f17aa7edd898307c5279db5d14bb2e86caecc12dea4b"
+    }
+  },
+  "wasm": {
+    "magpi_wasm_bg.wasm": "43affd011a4cdd982519e1bdeff84d7b17f587210a5ccfdb7fb014cfeb00ab67",
+    "magpi_wasm_bg.wasm.d.ts": "43c61bcb9b1d75e61a54dc973c4b69fa21c7af448ed32227243786c5577a62b4",
+    "magpi_wasm.cjs": "4db51a140862d32f378eb343e1f00dc96714712acf145ed1a01dd8b08cba9730",
+    "magpi_wasm.d.ts": "5404338b4f1b922b165b6448409fa375c45dbcff8c52ab9764fd8aea0e95570f"
+  }
+}

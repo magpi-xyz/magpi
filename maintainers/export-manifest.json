@@ -1,0 +1,246 @@
+{
+  "upstream": {
+    "repository": "hawksightco/magpi",
+    "sourceRoot": "sdk/typescript/src",
+    "pin": "release/candidate/pin.json"
+  },
+  "copy": {
+    "idl.ts": "Program interface (already public on Solscan).",
+    "market.ts": "Addresses, instruction builder, quote, swap, previews (math runs in the WASM binding).",
+    "instruction-params.ts": "Wire parameter types.",
+    "bin-placement.ts": "Absolute / FollowActiveBin placement helpers.",
+    "claims.ts": "claim_swap_fee builder.",
+    "compound.ts": "compound_fees builder.",
+    "creation.ts": "Permissionless pool creation preflight.",
+    "entry-floor.ts": "Minimum position-bin size helpers.",
+    "events.ts": "Decoding of the program's event records.",
+    "exact-storage.ts": "Exact page and position storage planning.",
+    "exit.ts": "Owner exit planner.",
+    "lp-lifecycle.ts": "Position open, deposit and withdrawal builders.",
+    "page-capacity.ts": "Page growth builders.",
+    "rent-minimal.ts": "One-call rent-minimal composites.",
+    "rent.ts": "Position rent and resize helpers.",
+    "sync.ts": "sync_active_bin builder.",
+    "token-hooks.ts": "Token-2022 transfer-hook account resolution.",
+    "v1.ts": "Transaction format helpers.",
+    "atomic-transaction.ts": "Transaction packing.",
+    "agent-diagnostics.ts": "Error diagnosis for agents.",
+    "agent-plan.ts": "Instruction summaries for agents.",
+    "funding-tax.ts": "Gross budgets under Token-2022 transfer fees.",
+    "management.ts": "Move classification."
+  },
+  "pick": {
+    "index.ts": {
+      "reason": "Keep program constants and readers. Drop the retired oracle-model quote, governance instruction builders and price-feed configuration used only by internal rollout tooling.",
+      "drop": [
+        "quote",
+        "Bin",
+        "PoolParams",
+        "FeeState",
+        "Oracle",
+        "Quote",
+        "initializeConfig",
+        "updateGlobalConfig",
+        "updateFeeRecipient",
+        "updateOperatorAuthority",
+        "PYTH_RECEIVER",
+        "PYTH_RECEIVER_PRO",
+        "PythPair",
+        "encodePythPair",
+        "solUsdcPythPair",
+        "SnapshotAccount"
+      ]
+    },
+    "state.ts": {
+      "reason": "Keep the pool and position decoders. Drop decoders used only by internal rollout tooling.",
+      "drop": [
+        "decodeLaunchToken",
+        "launchMintPolicyHash",
+        "decodeLaunchMint",
+        "decodeLaunchConfig"
+      ]
+    },
+    "token-badge.ts": {
+      "reason": "Keep the read helpers a pool creator needs. Drop the operator-only approve and revoke builders.",
+      "drop": [
+        "approveTokenInstruction",
+        "revokeTokenInstruction"
+      ]
+    },
+    "strategy.ts": {
+      "reason": "Keep price/bin conversion and liquidity-shape planners. Drop builders that target a local test-only router program.",
+      "drop": [
+        "realizedFeeFundingTestInstruction",
+        "realizedFeeConversionFundingTestInstruction"
+      ]
+    },
+    "hawkfi-pages.ts": {
+      "reason": "Only the generic page-account inspector; the rest of the file is a product integration.",
+      "as": "page-allocation.ts",
+      "keep": [
+        "inspectPageAllocation"
+      ]
+    }
+  },
+  "exclude": {
+    "hawkfi*": "HawkFi product integration (custody program envelopes, product identities).",
+    "launch.ts": "Operator rollout tooling: policy pins, journals, guarded signer.",
+    "launch-setup.ts": "Operator rollout tooling.",
+    "launch-rpc.ts": "Operator monitoring.",
+    "launch-risk.ts": "Operator loss-limit policy.",
+    "launch-controller.ts": "Operator pause controller.",
+    "liquidity-strategy.ts": "Models another protocol's allocation for a product migration; not a Magpi instruction.",
+    "balanced-liquidity.ts": "Models another protocol's allocation for a product migration.",
+    "single-sided-liquidity.ts": "Models another protocol's allocation for a product migration.",
+    "rational-weights.ts": "Unused historical helper.",
+    "disclosure.ts": "Application-layer accounting reconcilers for product flows."
+  },
+  "redactions": [
+    {
+      "pattern": "\\s*\\((?:crates|programs)/[^)]*\\)",
+      "replacement": "",
+      "reason": "private source path"
+    },
+    {
+      "pattern": ",\\s*(?:\\*\\s*)?(?:crates|programs)/[\\w./-]+(?::\\d+)?",
+      "replacement": "",
+      "reason": "private source path"
+    },
+    {
+      "pattern": "\\s*\\(docs/[^)]*\\)",
+      "replacement": "",
+      "reason": "private document path"
+    },
+    {
+      "pattern": "fitted to docs/[\\w./-]+",
+      "replacement": "fitted to earlier measurements",
+      "reason": "private document path"
+    },
+    {
+      "pattern": "on fa76e2f6",
+      "replacement": "on the current build",
+      "reason": "private commit"
+    },
+    {
+      "pattern": "deployed fa76e2f6 ELF",
+      "replacement": "deployed program",
+      "reason": "private commit"
+    },
+    {
+      "pattern": "\\s*\\(audit [A-Z]-\\d+\\)",
+      "replacement": "",
+      "reason": "internal finding id"
+    },
+    {
+      "pattern": "Audit [A-Z]-\\d+, accepted: a",
+      "replacement": "A",
+      "reason": "internal finding id"
+    },
+    {
+      "pattern": "Low-step rows in the research table are ranges",
+      "replacement": "Low-step presets are ranges",
+      "reason": "internal research reference"
+    },
+    {
+      "pattern": ", mirroring magpi-math\\s*\\*\\s*`market::entry_floor`",
+      "replacement": ", as the program enforces it",
+      "reason": "private source symbol"
+    },
+    {
+      "pattern": "Owner rule: fit",
+      "replacement": "Fit",
+      "reason": "internal phrasing"
+    },
+    {
+      "pattern": " \\(bin_page\\.rs `grow`\\)",
+      "replacement": "",
+      "reason": "private source file"
+    },
+    {
+      "pattern": " \\(market\\.rs\\s*\\*\\s*",
+      "replacement": " (",
+      "reason": "private source file",
+      "flags": "g"
+    },
+    {
+      "pattern": ", position_wire\\.rs `write`",
+      "replacement": "",
+      "reason": "private source file"
+    },
+    {
+      "pattern": "\\s*\\(magpi-math [^)]*\\)",
+      "replacement": "",
+      "reason": "private crate name"
+    },
+    {
+      "pattern": ", as magpi-math `range_target_weights`",
+      "replacement": "",
+      "reason": "private crate name"
+    },
+    {
+      "pattern": ", bin_page\\.rs",
+      "replacement": "",
+      "reason": "private source file"
+    },
+    {
+      "pattern": "/\\* TODO\\(native qualification[\\s\\S]*?\\*/\\n",
+      "replacement": "",
+      "reason": "internal work note"
+    }
+  ],
+  "forbidden": [
+    {
+      "pattern": "hawk",
+      "reason": "product or company name"
+    },
+    {
+      "pattern": "\\biyf\\b",
+      "reason": "product program"
+    },
+    {
+      "pattern": "(?:crates|programs)/",
+      "reason": "private source path"
+    },
+    {
+      "pattern": "docs/(?:design|audit|operations|research)",
+      "reason": "private document path"
+    },
+    {
+      "pattern": "sherlock|coderabbit",
+      "reason": "audit process"
+    },
+    {
+      "pattern": "\\baudit [A-Z]-\\d",
+      "reason": "internal finding id"
+    },
+    {
+      "pattern": "research table",
+      "reason": "internal research"
+    },
+    {
+      "pattern": "test[- ]router",
+      "reason": "internal test program"
+    },
+    {
+      "pattern": "\\bfa76e2f6\\b",
+      "reason": "private commit"
+    },
+    {
+      "pattern": "https?://",
+      "reason": "embedded URL"
+    },
+    {
+      "pattern": "\\b\\w+\\.rs\\b",
+      "reason": "private source file"
+    },
+    {
+      "pattern": "magpi-(?:math|sources|wasm)\\b|magpi_(?:math|sources)\\b",
+      "reason": "private crate name"
+    }
+  ],
+  "copyTests": {
+    "tests/support/synthetic-market.ts": "Synthetic pool, page and position accounts for offline tests.",
+    "tests/rent-minimal.test.ts": "Unit tests of the rent-minimal composites.",
+    "tests/claims.test.ts": "Unit tests of the claim builder."
+  }
+}
