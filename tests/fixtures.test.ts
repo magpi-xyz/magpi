@@ -11,7 +11,7 @@ import {readFileSync} from 'node:fs';
 import {ComputeBudgetProgram, PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, type TransactionInstruction} from '@solana/web3.js';
 import {PROGRAM_ID} from '../core/src/index.js';
 import {decodeInstruction} from '../core/src/market.js';
-import {Magpi, MagpiPlanError, ANCHOR_VENUES, ASSOCIATED_TOKEN_PROGRAM, TOKEN_PROGRAM, anchorAddress, describePosition, poolPrice, strategies} from '../src/index.js';
+import {Magpi, MagpiPlanError, associatedTokenAddress, ANCHOR_VENUES, ASSOCIATED_TOKEN_PROGRAM, TOKEN_PROGRAM, anchorAddress, describePosition, poolPrice, strategies} from '../src/index.js';
 import {MemoryChain} from './support/chain.js';
 
 type Fixture = Parameters<typeof MemoryChain.fromFixture>[0] & {pool: string; owner: string; positionId: string; swaps: Record<'base' | 'quote', {amountInAtoms: string; receivedAtoms?: string | null; planError?: string}>};
@@ -26,7 +26,7 @@ function setup(name: string) {
 }
 
 test('Anchor Adaptive pool: the anchor is found from the pool alone and quotes equal the on-chain payout', async () => {
-  const {fixture, magpi, pool, owner} = setup('anchor-adaptive-raydium-cpmm');
+  const {fixture, chain, magpi, pool, owner} = setup('anchor-adaptive-raydium-cpmm');
   const snapshot = await magpi.pool(pool);
   assert.equal(snapshot.state.policy.kind, 'anchorAdaptive');
   const anchor = snapshot.anchor!;
@@ -40,7 +40,7 @@ test('Anchor Adaptive pool: the anchor is found from the pool alone and quotes e
     const recorded = fixture.swaps[sell];
     const quote = await magpi.quote({pool, user: owner, sell, amountInAtoms: BigInt(recorded.amountInAtoms)});
     assert.equal(quote.amountOutAtoms.toString(), recorded.receivedAtoms, `sell ${sell}`);
-    assert.ok(quote.anchor); assert.equal(quote.anchor.targetShortfallAtoms, quote.anchor.targetAtoms > quote.amountOutAtoms ? quote.anchor.targetAtoms - quote.amountOutAtoms : 0n);
+    assert.ok(quote.anchor); assert.equal(quote.anchor.fallback, quote.anchor.targetShortfallAtoms > 0n, 'a fill below the anchor target is a fallback fill');
     assert.ok(quote.feeMint.equals(quote.sellMint)); assert.equal(quote.feeAtoms, quote.lpFeeAtoms + quote.protocolFeeAtoms);
   }
   // Selling wrapped SOL the wallet does not hold wraps exactly the shortfall in the same transaction.
@@ -50,7 +50,11 @@ test('Anchor Adaptive pool: the anchor is found from the pool alone and quotes e
   const keys = plan.transactions[0].instructions.at(-1)!.keys.map(k => k.pubkey.toBase58());
   const first = keys.indexOf(anchor.keys[0].toBase58());
   assert.deepEqual(keys.slice(first, first + 8), anchor.keys.map(k => k.toBase58()));
-  assert.ok(plan.warnings.every(w => !/Token-2022/.test(w)));
+  // The wallet's wrapped-SOL account exists but holds less than the sale: exactly the difference is wrapped, and the account stays open.
+  const held = chain.get(associatedTokenAddress(owner, snapshot.base.mint))!.data.readBigUInt64LE(64), sale = BigInt(fixture.swaps.base.amountInAtoms);
+  assert.ok(held < sale);
+  assert.deepEqual(names(plan.transactions[0].instructions), ['system_transfer', 'token', 'swap']);
+  assert.equal(plan.transactions[0].instructions[0].data.readBigUInt64LE(4), sale - held);
 });
 
 test('Regime Adaptive pool: quotes equal the on-chain payout, and a side with no liquidity says so', async () => {
@@ -80,6 +84,8 @@ for (const name of ['anchor-adaptive-raydium-cpmm', 'regime-adaptive-sol-usdc'])
     assert.equal(recentre.transactions.length, 1); assert.ok(names(recentre.transactions[0].instructions).includes('move_liquidity'));
     assert.ok(!names(recentre.transactions[0].instructions).some(n => n === 'remove_liquidity' || n === 'close_position' || n === 'initialize_position'), 'a re-range never withdraws or reopens');
     assert.equal(recentre.rent.pageLamports, 0n); assert.ok(recentre.preview.to!.inRange);
+    // A one-sided position cannot fill both sides of the price, and the plan says so instead of shrinking silently.
+    assert.equal(recentre.preview.to!.binCount < recentre.preview.requested!.binCount, recentre.warnings.some(w => /requested bins receive liquidity/.test(w)));
     const claim = await magpi.plan.settleFees(target);
     assert.deepEqual(names(claim.transactions[0].instructions), ['claim_swap_fee']);
     assert.deepEqual(claim.preview.feesBefore, {baseAtoms: summary.unclaimedFees.baseAtoms, quoteAtoms: summary.unclaimedFees.quoteAtoms});

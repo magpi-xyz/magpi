@@ -15,7 +15,7 @@ const EXPLANATIONS: Record<string, string> = {
   Slippage: 'A minimum or maximum the caller set was not met. Refresh and re-plan; widen the bound only on purpose.',
   QuoteExpired: 'The active bin is not the one the plan expected. Re-read the pool and re-plan.',
   Inventory: 'There is no liquidity left in that direction, or liquidity sits on the path of a price sync. Reduce the amount, or lift the liquidity in the way first.',
-  Paused: 'Swaps or deposits are paused on this pool.',
+  Paused: 'This pool has that action paused (swaps or deposits). Nothing can be done until it is re-enabled; withdrawals and claims still work.',
   PositionFull: 'The position has no free row for a new bin.',
   PageFull: 'A bin page has no free slot for a new bin.',
   NotHeld: 'The position does not hold the selected bins or credit. Re-read the position and re-plan.',

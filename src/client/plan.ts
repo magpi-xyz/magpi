@@ -10,7 +10,7 @@ import {MagpiSimulationError, diagnoseMagpiFailure, type MagpiFailureDiagnostic}
 import {summarizeMagpiInstructions} from '../../core/src/agent-plan.js';
 import {packInstructionGroups} from '../../core/src/atomic-transaction.js';
 
-export type PlanAction = 'swap' | 'createPool' | 'openPosition' | 'deposit' | 'move' | 'recentre' | 'withdraw' | 'settleFees' | 'exit' | 'syncActiveBin';
+export type PlanAction = 'swap' | 'createPool' | 'openPosition' | 'deposit' | 'recentre' | 'withdraw' | 'settleFees' | 'exit' | 'syncActiveBin';
 
 export type RentSummary = {
   /** Lamports this plan pays into accounts: bin pages, the position and new token accounts. */
@@ -42,6 +42,8 @@ export type Plan<TPreview = Record<string, unknown>> = {
   groups: TransactionInstruction[][];
   /** True when every group must stay in its own transaction (a staged exit). */
   separateGroups: boolean;
+  /** Priority fee the plan was built with, micro-lamports per compute unit. `preparePlan` keeps it unless told otherwise. */
+  microLamports: bigint;
   /** The fewest transactions that carry the groups, in order. */
   transactions: PlannedTransaction[];
   /** True when the whole plan is one transaction: it lands entirely or not at all. */
@@ -82,7 +84,8 @@ export const UNSET_BLOCKHASH = PublicKey.default.toBase58();
 /** The cluster's per-transaction compute ceiling. */
 export const MAX_COMPUTE_UNITS = 1_400_000;
 
-export const NO_RENT: RentSummary = {paidLamports: 0n, pageLamports: 0n, refundedLamports: 0n, newPages: []};
+const noRent = (): RentSummary => ({paidLamports: 0n, pageLamports: 0n, refundedLamports: 0n, newPages: []});
+const STAGED = (count: number) => `This plan needs ${count} transactions: they do not fit one packet. They are not atomic together; send them in order and re-read state if one fails.`;
 
 export type BuildOptions = {
   /** Priority fee, micro-lamports per compute unit. Default 0. */
@@ -116,15 +119,19 @@ export function buildPlan<TPreview>(p: {
   rent?: RentSummary; preview: TPreview; warnings?: string[];
   /** Keep every group in its own transaction instead of packing them together. */
   separateGroups?: boolean;
+  /** Refuse the plan when the rent it pays (storage and token accounts together) exceeds this. */
+  maxRentLamports?: bigint;
 } & BuildOptions): Plan<TPreview> {
   const groups = p.groups.filter(group => group.length > 0);
   const separateGroups = p.separateGroups ?? false;
   const transactions = pack(p.payer, groups, p, separateGroups);
   const warnings = [...(p.warnings ?? [])];
-  if (transactions.length > 1) warnings.push(`This plan needs ${transactions.length} transactions: they do not fit one packet. They are not atomic together; send them in order and re-read state if one fails.`);
+  const rent = p.rent ?? noRent();
+  if (p.maxRentLamports !== undefined && rent.paidLamports > p.maxRentLamports) throw new Error(`This plan pays ${rent.paidLamports} lamports of rent, more than maxRentLamports (${p.maxRentLamports}).`);
+  if (transactions.length > 1) warnings.push(STAGED(transactions.length));
   const plan: Plan<TPreview> = {
-    action: p.action, payer: p.payer, slot: p.slot, groups, separateGroups, transactions, atomic: transactions.length === 1,
-    rent: p.rent ?? NO_RENT, preview: p.preview, warnings,
+    action: p.action, payer: p.payer, slot: p.slot, groups, separateGroups, microLamports: p.microLamports ?? 0n, transactions, atomic: transactions.length === 1,
+    rent, preview: p.preview, warnings,
     describe: () => toJson({
       action: plan.action, slot: plan.slot, atomic: plan.atomic, rent: plan.rent, preview: plan.preview, warnings: plan.warnings,
       transactions: plan.transactions.map(t => ({
@@ -169,7 +176,9 @@ export const computeLimitFor = (unitsConsumed: number): number => Math.min(MAX_C
  * fail, then rebuilds the transactions with a fresh blockhash and a compute
  * limit sized from the simulation. Priority fees are charged on the limit, not
  * on use, so a tight limit is cheaper. A plan of several transactions keeps
- * the ceiling on those after the first.
+ * the ceiling on all of them (only the first can be simulated ahead).
+ * The priority fee is the one the plan was built with unless `microLamports`
+ * is given here.
  */
 export async function preparePlan<TPreview>(
   connection: Simulator & Pick<Connection, 'getLatestBlockhash'>,
@@ -179,13 +188,20 @@ export async function preparePlan<TPreview>(
   const simulation = await simulatePlan(connection, plan);
   if (!simulation.ok) throw new MagpiSimulationError(simulation.error, simulation.logs);
   const {blockhash, lastValidBlockHeight} = await connection.getLatestBlockhash('confirmed');
-  const build = (computeUnitLimit: number) => pack(plan.payer, plan.groups, {recentBlockhash: blockhash, microLamports: options.microLamports ?? 0n, computeUnitLimit}, plan.separateGroups);
+  const microLamports = options.microLamports ?? plan.microLamports;
+  const build = (computeUnitLimit: number) => pack(plan.payer, plan.groups, {recentBlockhash: blockhash, microLamports, computeUnitLimit}, plan.separateGroups);
   let transactions = build(MAX_COMPUTE_UNITS);
   if (transactions.length === 1 && simulation.unitsConsumed !== null) transactions = build(computeLimitFor(simulation.unitsConsumed));
-  const prepared: Plan<TPreview> = {...plan, transactions, atomic: transactions.length === 1};
+  // A priority price adds bytes: the packing can change, and the plan must say so.
+  const warnings = plan.warnings.filter(w => !/^This plan needs \d+ transactions/.test(w));
+  if (transactions.length > 1) warnings.push(STAGED(transactions.length));
+  const prepared: Plan<TPreview> = {...plan, microLamports, transactions, warnings, atomic: transactions.length === 1};
   prepared.describe = () => {
     const before = plan.describe() as {transactions: Json[]} & Record<string, Json>;
-    return toJson({...before, transactions: prepared.transactions.map((t, i) => ({...(before.transactions[i] as Record<string, Json>), wireBytes: t.wireBytes, computeUnitLimit: t.computeUnitLimit}))});
+    return toJson({...before, atomic: prepared.atomic, warnings: prepared.warnings, transactions: prepared.transactions.map(t => ({
+      wireBytes: t.wireBytes, computeUnitLimit: t.computeUnitLimit, signers: t.signers,
+      instructions: summarizeMagpiInstructions(t.instructions).map(i => ({program: i.programId, name: i.name, status: i.status, description: i.description, arguments: i.arguments})),
+    }))});
   };
   return {plan: prepared, simulation, blockhash, lastValidBlockHeight};
 }

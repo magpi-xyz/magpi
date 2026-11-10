@@ -36,7 +36,7 @@ console.log(plan.warnings);  // read these before signing
 
 // Simulate, then get transactions with a fresh blockhash and a tight compute limit.
 const ready = await magpi.prepare(plan, {microLamports: 5_000n});
-for (const {transaction} of ready.plan.transactions) {
+for (const {transaction} of ready.plan.transactions) {   // one entry unless plan.atomic is false
   transaction.sign([wallet]);
   await connection.sendTransaction(transaction);
 }
@@ -80,7 +80,7 @@ These are built into every flow, so you get them without asking.
 ## What a `Plan` holds
 
 ```ts
-plan.transactions   // unsigned VersionedTransaction[], in order, with signers and size
+plan.transactions   // in order; each has an unsigned `transaction`, its `signers` and its size
 plan.atomic         // true when the whole plan is one transaction
 plan.preview        // what will happen: bins, prices, amounts (flow-specific)
 plan.rent           // lamports paid, refunded, and the never-refunded page part
@@ -143,7 +143,7 @@ Tests run offline. `tests/fixtures` holds real pools recorded with `tools/record
 - **Node.js only** (version 20.18 or later), ES modules. Browsers are not supported yet.
 - **Token-2022 pools:** the caller resolves the transfer context with `resolveTokenContext` from `@magpi/sdk/core` and passes it as `tokenContext` (swaps: `hookAccounts`). The SDK fails with that instruction instead of guessing.
 - **Anchor Adaptive pools:** an admitted anchor is found automatically from the pool. This is verified against mainnet for Raydium CPMM anchors; PumpSwap and Meteora DAMM v2 anchors follow their documented layouts and are covered by unit tests only. Admitting a pair's first anchor needs the anchor accounts and launch proofs from the caller.
-- **Large exits** (more than about 64 bins) are staged over several transactions, in order.
+- **Very large exits** (several hundred bins) are staged over several transactions, in order, and the plan says so.
 - **Partial withdrawals** have no offline preview of the exact amounts paid; simulate to see them.
 
 ## Contributing

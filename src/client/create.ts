@@ -51,6 +51,7 @@ export type CreatePoolInput = {
     maxAtomsA: bigint;
     maxAtomsB: bigint;
     wrapSol?: boolean;
+    unwrapSol?: boolean;
   };
   maxRentLamports?: bigint;
 } & BuildOptions;
@@ -141,7 +142,7 @@ export async function planCreatePool(connection: Connection, input: CreatePoolIn
   if (!launch.market.equals(preflight.market) || !launch.pool.data.equals(preflight.instruction.data)) throw new Error('The planned pool differs from the validated one; this is a bug in the SDK');
   const wallet = walletTokens({
     pool: {base: {...tokens.base, vault: launch.baseVault}, quote: {...tokens.quote, vault: launch.quoteVault}, rentForBytes},
-    owner: input.creator, payer: input.creator, existing: {base: walletBase, quote: walletQuote}, spend: budget, wrapSol: input.deposit.wrapSol,
+    owner: input.creator, payer: input.creator, existing: {base: walletBase, quote: walletQuote}, spend: budget, wrapSol: input.deposit.wrapSol, unwrapSol: input.deposit.unwrapSol,
   });
   const newPages = pagesOfBins(bins);
   const rent = {paidLamports: poolRent + launch.open.rent.totalPaidLamports + wallet.rentLamports, pageLamports: launch.open.rent.pageLamports, refundedLamports: wallet.refundLamports, newPages};

@@ -48,10 +48,11 @@ export type ReadResult = {
  * Read `keys` at one slot.
  *
  * Up to 100 keys fit one RPC call, which is coherent by construction. A larger
- * read is split, and stays coherent only if nothing changed in between: each
- * call also re-reads `sentinel` (the pool, whose bytes change on every swap and
- * every liquidity action) and the read is accepted only when all calls saw the
- * same sentinel bytes. Otherwise it retries, then throws `IncoherentReadError`.
+ * read is split into calls made together, and is accepted only when every call
+ * answered from the same slot and saw the same `sentinel` bytes (the pool,
+ * re-read in each call). Otherwise it retries, then throws
+ * `IncoherentReadError`. Reads this large are rare: a pool with more than
+ * about 85 funded pages.
  */
 export async function readAccounts(
   reader: Reader,
@@ -77,10 +78,10 @@ export async function readAccounts(
       const seen = r.value[0];
       return (seen === null && first === null) || (seen !== null && first !== null && Buffer.from(seen.data).equals(Buffer.from(first.data)) && seen.lamports === first.lamports);
     });
-    if (!agree) continue;
+    if (!agree || responses.some(r => r.context.slot !== responses[0].context.slot)) continue;
     const accounts: (ChainAccount | null)[] = [];
     responses.forEach((r, c) => r.value.slice(1).forEach((info, i) => accounts.push(toChainAccount(chunks[c][i + 1], info))));
-    return {slot: Math.min(...responses.map(r => r.context.slot)), accounts};
+    return {slot: responses[0].context.slot, accounts};
   }
   throw new IncoherentReadError();
 }

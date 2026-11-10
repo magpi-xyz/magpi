@@ -13,6 +13,8 @@ import type {Strategy} from './strategy.js';
 export type RecentreOnDriftConfig = {
   /** Act when the active bin is more than this many bins from the range's middle. */
   maxDriftBins: number;
+  /** Bins to keep each side of the active bin. Default: as many bins as the position holds now (a one-sided position holds fewer after each move, so set this for one). */
+  width?: {below: number; above: number};
   /** Shape of the re-laid range. Default `spot`. */
   shape?: Shape;
   /** Reinvest earned fees in the same move. Default false. */
@@ -28,7 +30,7 @@ export const recentreOnDrift: Strategy<RecentreOnDriftConfig> = {
     const {lowerBin, upperBin, activeBin} = summary.range;
     const middle = Math.floor((lowerBin + upperBin) / 2), drift = Math.abs(activeBin - middle);
     if (drift <= config.maxDriftBins) return {action: 'hold', reason: `The active bin ${activeBin} is ${drift} bins from the range's middle (${middle}); the limit is ${config.maxDriftBins}.`};
-    const plan = await magpi.plan.recentre({...target, shape: config.shape, compoundFees: config.compoundFees});
+    const plan = await magpi.plan.recentre({...target, ...(config.width ? {range: config.width} : {}), shape: config.shape, compoundFees: config.compoundFees});
     return {action: 'act', reason: `The active bin ${activeBin} is ${drift} bins from the range's middle (${middle}), over the limit of ${config.maxDriftBins}.`, plan};
   },
 };

@@ -7,13 +7,13 @@
  * different state and a wrong quote.
  */
 import type {AccountMeta, PublicKey} from '@solana/web3.js';
-import {planExactIn, quoteSnapshot, swapFromSnapshot} from '../../core/src/market.js';
+import {planExactIn, quoteSnapshot, swapFromSnapshot, type SnapshotContext} from '../../core/src/market.js';
 import type {Reader} from './accounts.js';
 import {walletTokenAddresses, walletTokens} from './intent.js';
 import {buildPlan, type BuildOptions, type Plan} from './plan.js';
-import {swapPages, type FundedPages} from './directory.js';
+import {pageOfBin, swapPages, type FundedPages} from './directory.js';
 import {loadPool, type Pool, type PoolState} from './pool.js';
-import {planning} from './errors.js';
+import {MagpiPlanError, planning} from './errors.js';
 
 export type SwapInput = {
   pool: PublicKey;
@@ -82,11 +82,13 @@ function sellsBase(pool: Pool, sell: SwapInput['sell']): boolean {
   throw new Error(`${sell.toBase58()} is not a token of this pool`);
 }
 
-function quoteFrom(pool: Pool, input: SwapInput): SwapQuote {
+function quoteFrom(pool: Pool, input: SwapInput): SwapQuote & {context: SnapshotContext} {
   const buyBase = !sellsBase(pool, input.sell);
   if (typeof input.amountInAtoms !== 'bigint' || input.amountInAtoms <= 0n) throw new Error('amountInAtoms must be a positive bigint');
   const slippageBps = input.slippageBps ?? 50;
   if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 10_000) throw new Error('slippageBps must be a whole number from 0 to 10000');
+  if (input.minAmountOutAtoms !== undefined && (typeof input.minAmountOutAtoms !== 'bigint' || input.minAmountOutAtoms < 0n)) throw new Error('minAmountOutAtoms must be a bigint of token atoms, 0 or more');
+  if (!pool.state.swapsEnabled) throw new MagpiPlanError('Paused', 'The swap');
   if (pool.context.pages.length === 0) throw new Error(buyBase
     ? 'This pool has no base liquidity at or above its active bin: there is nothing to buy.'
     : 'This pool has no quote liquidity at or below its active bin: there are no bids to sell into.');
@@ -98,7 +100,19 @@ function quoteFrom(pool: Pool, input: SwapInput): SwapQuote {
   const sold = buyBase ? pool.quote : pool.base, bought = buyBase ? pool.base : pool.quote;
   const baseAtoms = buyBase ? quote.amountOut : exact.input, quoteAtoms = buyBase ? exact.input : quote.amountOut;
   const price = baseAtoms === 0n ? 0 : (Number(quoteAtoms) / 10 ** pool.quote.decimals) / (Number(baseAtoms) / 10 ** pool.base.decimals);
+  // The swap needs only the pages it actually crosses: from the active bin to where it ends.
+  // Every page carried costs 33 bytes and a write lock, and a pool can have many funded pages.
+  const from = pageOfBin(Math.min(pool.state.active, quote.activeId)), to = pageOfBin(Math.max(pool.state.active, quote.activeId));
+  const crossed = pool.context.pages.filter(page => { const index = page.data.readInt16LE(40); return index >= from && index <= to; });
+  let context: SnapshotContext = pool.context;
+  if (crossed.length > 0 && crossed.length < pool.context.pages.length) {
+    try {
+      const trimmed = quoteSnapshot({...pool.context, pages: crossed, buyBase, input: exact.input, minAmountOut: 0n});
+      if (trimmed.amountOut === quote.amountOut && trimmed.fee === quote.fee && trimmed.activeId === quote.activeId) context = {...pool.context, pages: crossed};
+    } catch { /* keep every page */ }
+  }
   return {
+    context,
     pool: pool.address, slot: pool.slot, sellMint: sold.mint, buyMint: bought.mint, buyBase,
     amountInAtoms: exact.input, residualAtoms: exact.residual, amountOutAtoms: quote.amountOut, minAmountOutAtoms,
     feeAtoms: quote.fee, lpFeeAtoms: quote.lpFee, protocolFeeAtoms: quote.protocolFee, feeMint: sold.mint,
@@ -118,7 +132,8 @@ const pagesForSwap = (input: SwapInput) => (state: PoolState, funded: FundedPage
 /** Quote a swap from one coherent snapshot. Returns the snapshot so a swap can be built from the same state. */
 export async function quoteSwap(connection: Reader, input: SwapInput): Promise<{quote: SwapQuote; pool: Pool}> {
   const pool = await loadPool(connection, input.pool, {pages: pagesForSwap(input)});
-  return {quote: quoteFrom(pool, input), pool};
+  const {context: _context, ...quote} = quoteFrom(pool, input);
+  return {quote, pool};
 }
 
 /**
@@ -131,7 +146,7 @@ export async function planSwap(connection: Reader, input: SwapInput): Promise<Pl
     pages: pagesForSwap(input),
     extra: state => { const keys = walletTokenAddresses({base: {mint: state.baseMint, program: state.baseProgram}, quote: {mint: state.quoteMint, program: state.quoteProgram}}, input.user); return [keys.base, keys.quote]; },
   });
-  const quote = quoteFrom(pool, input);
+  const {context, ...quote} = quoteFrom(pool, input);
   const keys = walletTokenAddresses(pool, input.user);
   const wallet = walletTokens({
     pool, owner: input.user, payer,
@@ -139,11 +154,10 @@ export async function planSwap(connection: Reader, input: SwapInput): Promise<Pl
     spend: quote.buyBase ? {base: 0n, quote: quote.amountInAtoms} : {base: quote.amountInAtoms, quote: 0n},
     wrapSol: input.wrapSol, unwrapSol: input.unwrapSol,
   });
-  const {instruction} = swapFromSnapshot({...pool.context, buyBase: quote.buyBase, input: quote.amountInAtoms, minAmountOut: quote.minAmountOutAtoms}, input.user, wallet.base.recipient, wallet.quote.recipient, input.hookAccounts ?? []);
+  const {instruction} = swapFromSnapshot({...context, buyBase: quote.buyBase, input: quote.amountInAtoms, minAmountOut: quote.minAmountOutAtoms}, input.user, wallet.base.recipient, wallet.quote.recipient, input.hookAccounts ?? []);
   const warnings = [...wallet.warnings];
   if (quote.residualAtoms > 0n) warnings.push(`${quote.residualAtoms} atoms of the offer cannot be used at a bin boundary and stay in the wallet; the swap submits ${quote.amountInAtoms}.`);
   if (quote.anchor?.fallback) warnings.push(`This fill does not match the anchor: it is priced by the pool's own bins (${quote.anchor.targetShortfallAtoms} atoms below the anchor target).`);
-  if (!pool.state.swapsEnabled) warnings.push('Swaps are paused on this pool; the transaction will fail.');
   return buildPlan({
     ...input, action: 'swap', payer, slot: pool.slot, groups: [[...wallet.before, instruction, ...wallet.after]],
     rent: {paidLamports: wallet.rentLamports, pageLamports: 0n, refundedLamports: wallet.refundLamports, newPages: []}, preview: quote, warnings,

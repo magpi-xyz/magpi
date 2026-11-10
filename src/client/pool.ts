@@ -162,7 +162,9 @@ export async function loadPool(connection: Reader, address: PublicKey, options: 
       base: token(baseMint, fresh.baseProgram, baseVault),
       quote: token(quoteMint, fresh.quoteProgram, quoteVault),
       funded, pages,
-      anchor: anchorContext && state.policy.kind === 'anchorAdaptive' ? {...anchorContext, accounts: anchorAccounts} : null,
+      // Revision and status come from the record as read in this snapshot, not from the earlier lookup.
+      anchor: anchorContext && state.policy.kind === 'anchorAdaptive'
+        ? {...anchorContext, revision: anchorAccounts[0].data.readBigUInt64LE(152), enabled: anchorAccounts[0].data[161] === 1, accounts: anchorAccounts} : null,
       extras, rentForBytes: rentFunction(rent), context,
     };
   }

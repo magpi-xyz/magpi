@@ -73,6 +73,8 @@ Before running it:
 - [ ] Re-export `core/` from the released upstream commit.
 - [ ] `npm run check` is green.
 - [ ] Read the diff of the snapshot once by eye.
+- [ ] In the snapshot, change the CI runner label to a public one (`ubuntu-latest`): forks cannot use our private runner.
+- [ ] Commit the snapshot with a project identity, not a personal email (this private history carries one).
 
 ## Not done here yet
 

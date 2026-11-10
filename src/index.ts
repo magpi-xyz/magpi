@@ -14,5 +14,7 @@ export * as strategies from './strategies/index.js';
 export {describePosition, type PositionSummary} from './analytics/index.js';
 export {PROGRAM_ID} from '../core/src/index.js';
 export {MagpiSimulationError, diagnoseMagpiFailure, assessMagpiSubmission, type MagpiFailureDiagnostic} from '../core/src/agent-diagnostics.js';
+export {AtomicTransactionError} from '../core/src/atomic-transaction.js';
+export {CreationError} from '../core/src/creation.js';
 export {decodeMagpiEvent, recordedMagpiEvents, type MagpiEvent} from '../core/src/events.js';
 export type {Policy, TargetBin} from '../core/src/market.js';

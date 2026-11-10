@@ -1,13 +1,10 @@
 /**
  * What a position is worth and where it sits, from one snapshot.
  */
-import {previewSelectedOwner} from '../../core/src/market.js';
-import {describeBins, type BinRange} from '../client/liquidity.js';
-import {contextForPages, type Pool} from '../client/pool.js';
-import {pagesOfBins} from '../client/directory.js';
+import {describeBins, valueOf, type BinRange} from '../client/liquidity.js';
+import type {Pool} from '../client/pool.js';
 import type {Position} from '../client/position.js';
 import {fromAtoms} from '../client/price.js';
-import {planning} from '../client/errors.js';
 
 export type PositionSummary = {
   pool: string;
@@ -35,7 +32,8 @@ export type PositionSummary = {
 
 /** Summarise a position. `pool` must be the snapshot the position was loaded with (it holds the position's pages). */
 export function describePosition(pool: Pool, position: Position): PositionSummary {
-  const value = planning('Valuing the position', () => previewSelectedOwner(contextForPages(pool, pagesOfBins(position.bins)), position.owner, [{id: position.positionId, account: position.account}]));
+  const v = valueOf(pool, position);
+  const value = {principalBase: v.principal.baseAtoms, principalQuote: v.principal.quoteAtoms, feeBaseWhole: v.fees.baseAtoms, feeQuoteWhole: v.fees.quoteAtoms};
   const range = describeBins(pool, position.bins);
   const price = range?.activePrice ?? describeBins(pool, [pool.state.active])!.activePrice;
   const human = (atoms: bigint, decimals: number) => Number(atoms) / 10 ** decimals;

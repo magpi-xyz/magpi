@@ -17,8 +17,12 @@ test('coherent reads: one call up to 100 keys; larger reads must agree on the se
   assert.equal(one.slot, 500); assert.ok(one.accounts[0]); assert.equal(one.accounts[1], null); assert.equal(chain.calls, 1);
   const many = Array.from({length: 150}, (_, i) => new PublicKey(Buffer.alloc(32, i + 1)));
   await assert.rejects(readAccounts(chain, many), /sentinel/);
-  const read = await readAccounts(chain, many, {sentinel: pool});
-  assert.equal(read.accounts.length, 150);
+  const mixed = [...many.slice(0, 120), pool, ...many.slice(120)];
+  const read = await readAccounts(chain, mixed, {sentinel: pool});
+  // Every answer lines up with its key across the two calls.
+  assert.equal(read.accounts.length, 151); assert.ok(read.accounts[120]!.key.equals(pool));
+  read.accounts.forEach((a, i) => { if (a) assert.ok(a.key.equals(mixed[i]), `answer ${i} belongs to key ${i}`); });
+  assert.equal(read.accounts[130], null);
   // The pool changes between the two calls of every attempt: the read is refused, never stitched together.
   let flips = 0;
   chain.beforeRead = () => { const a = chain.get(pool)!; chain.set({...a, lamports: a.lamports + BigInt(++flips)}); };
@@ -38,7 +42,8 @@ test('directory, pages and prices', async () => {
   for (const id of [ACTIVE, ACTIVE + 37, ACTIVE - 400]) {
     const price = binPrice(loaded, id), inverse = binPrice(loaded, id, {inverse: true});
     assert.ok(Math.abs(price * inverse - 1) < 1e-9);
-    for (const rounding of ['floor', 'ceil', 'nearest'] as const) assert.equal(binFromPrice(loaded, {numerator: BigInt(Math.round(price * 1e15)), denominator: 10n ** 15n}, 'nearest'), id, rounding);
+    // A bin's own displayed price names that bin under every rounding, in both orientations.
+    for (const rounding of ['floor', 'ceil', 'nearest'] as const) { assert.equal(binFromPrice(loaded, price, rounding), id, rounding); assert.equal(binFromPrice(loaded, inverse, rounding, {inverse: true}), id, `inverse ${rounding}`); }
     const between = price * 1.0004; // 40% of the way to the next 10 bp bin
     assert.equal(binFromPrice(loaded, between, 'floor'), id); assert.equal(binFromPrice(loaded, between, 'ceil'), id + 1); assert.equal(binFromPrice(loaded, between, 'nearest'), id);
     assert.equal(binFromPrice(loaded, price * 1.0007, 'nearest'), id + 1);
@@ -59,6 +64,9 @@ test('ranges and shapes resolve to explicit bins and weights', async () => {
   const low = binPrice(loaded, ACTIVE - 3), high = binPrice(loaded, ACTIVE + 3);
   // A price range rounds inward: only bins whose price lies inside it.
   assert.deepEqual(resolveRange({lowerPrice: low * 1.0001, upperPrice: high * 0.9999}, loaded.state, loaded), [ACTIVE - 2, ACTIVE - 1, ACTIVE, ACTIVE + 1, ACTIVE + 2]);
+  // The prices the SDK displays for a range select exactly that range again.
+  assert.deepEqual(resolveRange({lowerPrice: low, upperPrice: high}, loaded.state, loaded), [ACTIVE - 3, ACTIVE - 2, ACTIVE - 1, ACTIVE, ACTIVE + 1, ACTIVE + 2, ACTIVE + 3]);
+  assert.throws(() => resolveRange({lowerPrice: high, upperPrice: low}, loaded.state, loaded), /lowerPrice is below upperPrice/);
   assert.deepEqual(resolveRange({lowerPrice: 1 / (high * 0.9999), upperPrice: 1 / (low * 1.0001), inverse: true}, loaded.state, loaded), [ACTIVE - 2, ACTIVE - 1, ACTIVE, ACTIVE + 1, ACTIVE + 2]);
   assert.throws(() => resolveRange({lowerBin: 0, upperBin: 5000}, loaded.state), /at most 2048/); assert.throws(() => resolveRange({lowerPrice: 1, upperPrice: 2}, loaded.state), /decimals/);
   const spot = targetsFor('spot', [1, 2, 3], 2); assert.deepEqual(spot.map(t => t.id), [1, 2, 3]); assert.ok(spot.every(t => t.weight === spot[0].weight));

@@ -41,7 +41,7 @@ export function resolveRange(range: RangeInput, state: Pick<PoolState, 'active' 
     const a = binFromPrice(pool, range.lowerPrice, 'ceil', {inverse: range.inverse});
     const b = binFromPrice(pool, range.upperPrice, 'floor', {inverse: range.inverse});
     const [lower, upper] = range.inverse ? [b, a] : [a, b];
-    if (lower > upper) throw new Error('The price range is narrower than one bin');
+    if (lower > upper) throw new Error('The price range holds no bin: check that lowerPrice is below upperPrice and that they are at least one bin apart');
     bins = span(lower, upper);
   }
   bins = [...new Set(bins)].sort((x, y) => x - y);
@@ -75,6 +75,7 @@ export const shapeOrdinal = (shape: Shape): 0 | 1 | 2 => {
 
 /** Weights for `bins` around `centre`. Custom weights must name exactly the bins. */
 export function targetsFor(shape: Shape | readonly TargetBin[] | undefined, bins: readonly number[], centre: number): TargetBin[] {
+  if (typeof shape === 'object' && !Array.isArray(shape)) throw new Error('shape must be spot, curve, bidAsk or a list of {id, weight}');
   if (Array.isArray(shape)) {
     const ids = shape.map(t => t.id).sort((a, b) => a - b);
     if (ids.length !== bins.length || ids.some((id, i) => id !== bins[i])) throw new Error('Custom weights must name exactly the bins of the range');
@@ -127,10 +128,14 @@ export function walletTokens(p: {
   let rentLamports = 0n, refundLamports = 0n;
   const side = (name: 'base' | 'quote'): LpAsset => {
     const token = p.pool[name], account = associatedTokenAddress(p.owner, token.mint, token.program);
-    const existing = p.existing[name], spend = p.spend[name], isSol = token.mint.equals(WRAPPED_SOL_MINT);
+    // A bare address holding only lamports is not a token account yet: it is created like a missing one.
+    const found = p.existing[name], existing = found && found.data.length > 0 ? found : null;
+    const spend = p.spend[name], isSol = token.mint.equals(WRAPPED_SOL_MINT);
     if (p.only && p.only !== name) return {mint: token.mint, vault: token.vault, recipient: account, program: token.program};
+    const temporary = isSol && !existing && (p.unwrapSol ?? true);
     if (!existing) {
-      before.push(createAssociatedTokenAccountIdempotent({payer: p.payer, owner: p.owner, mint: token.mint, tokenProgram: token.program}));
+      // An account that is closed again at the end returns its rent to the owner, so the owner funds it.
+      before.push(createAssociatedTokenAccountIdempotent({payer: temporary ? p.owner : p.payer, owner: p.owner, mint: token.mint, tokenProgram: token.program}));
       rentLamports += p.pool.rentForBytes(TOKEN_ACCOUNT_BYTES);
     }
     const balance = tokenBalance(existing);

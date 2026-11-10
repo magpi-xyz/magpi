@@ -14,11 +14,13 @@
  *   never refunded, so nothing is created that receives no liquidity.
  */
 import type {AccountMeta, PublicKey} from '@solana/web3.js';
-import {movePageIds, pageAddress, planShapeMove, positionAddress, previewSelectedOwner} from '../../core/src/market.js';
+import {ALL, movePageIds, pageAddress, positionAddress, previewSelectedOwner, shapeTargetWeights, type MovePreviewRequest} from '../../core/src/market.js';
 import type {PageSnapshot} from '../../core/src/exact-storage.js';
 import {planOwnerExit} from '../../core/src/exit.js';
+import {AtomicTransactionError} from '../../core/src/atomic-transaction.js';
 import {decodePosition} from '../../core/src/state.js';
-import {planDeposit as corePlanDeposit, planOpenPosition as corePlanOpenPosition, planPartialWithdraw, planRecentre, planSettleFees, type PreviewContext} from '../../core/src/rent-minimal.js';
+import {planDeposit as corePlanDeposit, planMove, planOpenPosition as corePlanOpenPosition, planPartialWithdraw, planSettleFees, type PreviewContext} from '../../core/src/rent-minimal.js';
+import type {LpAsset} from '../../core/src/lp-lifecycle.js';
 import {ComputeBudgetProgram} from '@solana/web3.js';
 import type {TargetBin} from '../../core/src/market.js';
 import type {Reader} from './accounts.js';
@@ -28,7 +30,7 @@ import {buildPlan, type BuildOptions, type Plan, type RentSummary} from './plan.
 import {contextForPages, loadPool, type Pool, type PoolState} from './pool.js';
 import {isAbsentAccount, loadPosition, type Position} from './position.js';
 import {binFromPrice, binPrice} from './price.js';
-import {planning} from './errors.js';
+import {MagpiPlanError, planning} from './errors.js';
 
 const U64_MAX = (1n << 64n) - 1n;
 
@@ -103,6 +105,26 @@ const walletAccounts = (pool: Pool, owner: PublicKey) => {
   const keys = walletTokenAddresses(pool, owner);
   return {base: pool.extras.get(keys.base.toBase58()) ?? null, quote: pool.extras.get(keys.quote.toBase58()) ?? null};
 };
+/** The owner's token accounts as the program addresses them (existence is settled later, by `walletTokens`). */
+const assetsOf = (pool: Pool, owner: PublicKey): {base: LpAsset; quote: LpAsset} => {
+  const keys = walletTokenAddresses(pool, owner);
+  return {base: {mint: pool.base.mint, vault: pool.base.vault, recipient: keys.base, program: pool.base.program}, quote: {mint: pool.quote.mint, vault: pool.quote.vault, recipient: keys.quote, program: pool.quote.program}};
+};
+function atoms(name: string, value: unknown): bigint {
+  if (typeof value !== 'bigint' || value < 0n || value >= 1n << 64n) throw new Error(`${name} must be a bigint of token atoms from 0 up (use toAtoms to convert human units)`);
+  return value;
+}
+function wholeBins(name: string, value: number | undefined): number {
+  const n = value ?? 0;
+  if (!Number.isInteger(n) || n < 0) throw new Error(`${name} must be a whole number of bins, 0 or more`);
+  return n;
+}
+const requireDeposits = (pool: Pool, action: string) => { if (!pool.state.depositsEnabled) throw new MagpiPlanError('Paused', action); };
+/** What a deposit takes from the wallet: the previewed debit when the active bin is pinned, else the caller's maximum. */
+const depositSpend = (core: {preview: {walletBaseDelta: bigint; walletQuoteDelta: bigint} | null}, slippageBins: number, max: {base: bigint; quote: bigint}) => {
+  const debit = (delta: bigint) => (delta > 0n ? delta : 0n);
+  return core.preview && slippageBins === 0 ? {base: debit(core.preview.walletBaseDelta), quote: debit(core.preview.walletQuoteDelta)} : max;
+};
 /** Token decimals are needed before bins can be chosen from prices: one extra read, only for price ranges. */
 const tokensFor = async (connection: Reader, pool: PublicKey, range: RangeInput | undefined) => (isPriceRange(range) ? loadPool(connection, pool, {pages: 'none'}) : null);
 
@@ -119,8 +141,10 @@ export type OpenPositionInput = LiquidityCommon & {
   maxQuoteAtoms: bigint;
   /** How many bins the active bin may have moved by when the transaction lands. Default 0: it must not have moved. */
   slippageBins?: number;
-  /** Wrap native SOL for a wrapped-SOL side by exactly the shortfall. Default true. */
+  /** Wrap native SOL for a wrapped-SOL side by exactly what the deposit takes beyond the account's balance. Default true. */
   wrapSol?: boolean;
+  /** Close the wrapped-SOL account afterwards. Default: only when this plan had to create it. */
+  unwrapSol?: boolean;
   /** Allow creating a page that receives no liquidity (pays rent for nothing). Default false. */
   allowEmptyPages?: boolean;
 };
@@ -168,14 +192,17 @@ export async function planOpenPosition(connection: Reader, input: OpenPositionIn
   const positionId = candidates.find(id => isAbsentAccount(at(id)));
   if (positionId === undefined) throw new Error(input.positionId === undefined ? 'Position ids 0..7 are all in use in this pool; pass a positionId' : `Position ${input.positionId} already exists in this pool; use deposit to add to it`);
   const bins = resolveRange(input.range, pool.state, pool);
-  const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: input.maxBaseAtoms, quote: input.maxQuoteAtoms}, wrapSol: input.wrapSol});
+  const max = {base: atoms('maxBaseAtoms', input.maxBaseAtoms), quote: atoms('maxQuoteAtoms', input.maxQuoteAtoms)}, slippageBins = wholeBins('slippageBins', input.slippageBins);
+  requireDeposits(pool, 'Opening the position');
+  const assets = assetsOf(pool, input.owner);
   const core = planning('Opening the position', () => corePlanOpenPosition({
-    owner: input.owner, payer, market: pool.context.market, positionId, base: wallet.base, quote: wallet.quote, tokenContext: requireTokenContext(pool, input.tokenContext),
-    targets: targetsFor(input.shape, bins, pool.state.active), expectedActiveBinId: pool.state.active, maxActiveBinSlippage: input.slippageBins ?? 0,
-    maximumBase: input.maxBaseAtoms, maximumQuote: input.maxQuoteAtoms, pages: pageSnapshots(pool, pagesOfBins(bins)),
+    owner: input.owner, payer, market: pool.context.market, positionId, base: assets.base, quote: assets.quote, tokenContext: requireTokenContext(pool, input.tokenContext),
+    targets: targetsFor(input.shape, bins, pool.state.active), expectedActiveBinId: pool.state.active, maxActiveBinSlippage: slippageBins,
+    maximumBase: max.base, maximumQuote: max.quote, pages: pageSnapshots(pool, pagesOfBins(bins)),
     rentForBytes: pool.rentForBytes, maximumRentLamports: input.maxRentLamports ?? U64_MAX, snapshot: previewContext(pool),
     existingPosition: at(positionId), allowEmptyPages: input.allowEmptyPages,
   }));
+  const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: depositSpend(core, slippageBins, max), wrapSol: input.wrapSol, unwrapSol: input.unwrapSol});
   const rent = rentSummary(core.rent, core.pages, wallet);
   return buildPlan({
     ...input, action: 'openPosition', payer, slot: pool.slot, groups: [[...wallet.before, ...core.instructions, ...wallet.after]], rent,
@@ -195,6 +222,7 @@ export type DepositInput = LiquidityCommon & {
   maxQuoteAtoms: bigint;
   slippageBins?: number;
   wrapSol?: boolean;
+  unwrapSol?: boolean;
   allowEmptyPages?: boolean;
 };
 
@@ -210,14 +238,17 @@ export async function planDeposit(connection: Reader, input: DepositInput): Prom
   if (!position) throw new Error(`Position ${input.positionId} does not exist in this pool; open it first`);
   const bins = input.range ? resolveRange(input.range, pool.state, pool) : position.bins;
   if (bins.length === 0) throw new Error('The position holds no bins; give a range to deposit into');
-  const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: input.maxBaseAtoms, quote: input.maxQuoteAtoms}, wrapSol: input.wrapSol});
+  const max = {base: atoms('maxBaseAtoms', input.maxBaseAtoms), quote: atoms('maxQuoteAtoms', input.maxQuoteAtoms)}, slippageBins = wholeBins('slippageBins', input.slippageBins);
+  requireDeposits(pool, 'The deposit');
+  const assets = assetsOf(pool, input.owner);
   const core = planning('The deposit', () => corePlanDeposit({
-    owner: input.owner, payer, market: pool.context.market, positionId: input.positionId, position: position.account, base: wallet.base, quote: wallet.quote,
+    owner: input.owner, payer, market: pool.context.market, positionId: input.positionId, position: position.account, base: assets.base, quote: assets.quote,
     tokenContext: requireTokenContext(pool, input.tokenContext), targets: targetsFor(input.shape, bins, pool.state.active),
-    expectedActiveBinId: pool.state.active, maxActiveBinSlippage: input.slippageBins ?? 0, maximumBase: input.maxBaseAtoms, maximumQuote: input.maxQuoteAtoms,
+    expectedActiveBinId: pool.state.active, maxActiveBinSlippage: slippageBins, maximumBase: max.base, maximumQuote: max.quote,
     pages: pageSnapshots(pool, pagesOfBins(bins)), rentForBytes: pool.rentForBytes, maximumRentLamports: input.maxRentLamports ?? U64_MAX,
     snapshot: previewContext(pool), allowEmptyPages: input.allowEmptyPages,
   }));
+  const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: depositSpend(core, slippageBins, max), wrapSol: input.wrapSol, unwrapSol: input.unwrapSol});
   const rent = rentSummary(core.rent, core.pages, wallet);
   return buildPlan({
     ...input, action: 'deposit', payer, slot: pool.slot, groups: [[...wallet.before, ...core.instructions, ...wallet.after]], rent,
@@ -280,33 +311,42 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
   const needTokens = isPriceRange(input.range) || (input.centre !== undefined && 'price' in input.centre);
   const tokens = needTokens ? await loadPool(connection, input.pool, {pages: 'none'}) : null;
   const shape = shapeOrdinal(input.shape ?? 'spot');
-  const design = (state: PoolState, held: number[]) => {
+  const slippageBins = wholeBins('slippageBins', input.slippageBins);
+  if (input.syncPoolPrice && input.centre === undefined) throw new Error('syncPoolPrice moves the pool price to `centre`: give the centre bin or price');
+  type Loaded = {rows: {id: number}[]; principalCredit: {base: bigint; quote: bigint}} | null;
+  const design = (state: PoolState, loaded: Loaded): MovePreviewRequest & {centre: number} => {
+    const held = (loaded?.rows ?? []).map(row => row.id), credit = loaded?.principalCredit ?? {base: 0n, quote: 0n};
     const centre = input.centre === undefined ? state.active : 'bin' in input.centre ? input.centre.bin
       : binFromPrice({base: tokens!.base, quote: tokens!.quote, state}, input.centre.price, 'nearest', {inverse: input.centre.inverse});
+    if (!input.range && held.length === 0) throw new Error('The position holds no bins: give a range to place its principal credit in');
     const below = Math.floor((held.length - 1) / 2);
-    const targets = input.range ? resolveRange(input.range, {active: centre, step: state.step}, tokens ?? undefined) : resolveRange({below, above: held.length - 1 - below, centre}, state);
+    const targetIds = input.range ? resolveRange(input.range, {active: centre, step: state.step}, tokens ?? undefined) : resolveRange({below, above: held.length - 1 - below, centre}, state);
     const sync = input.syncPoolPrice && centre !== state.active ? {targetActiveBinId: centre} : undefined;
-    return {centre, targets, sync};
+    return {
+      centre, ...(sync ? {sync} : {}), positionId: input.positionId, expectedActiveBinId: state.active, maxActiveBinSlippage: sync ? 0 : slippageBins,
+      sources: held.map(id => ({id, fractionPpm: 1_000_000})), targets: shapeTargetWeights(shape, targetIds, sync?.targetActiveBinId ?? state.active),
+      // Principal parked in the position by an earlier move goes back into bins with the rest.
+      ...(credit.base > 0n ? {principalCreditBase: ALL} : {}), ...(credit.quote > 0n ? {principalCreditQuote: ALL} : {}),
+      compoundFees: input.compoundFees ?? false, minBaseRedeployed: 0n, minQuoteRedeployed: 0n,
+    };
   };
+  const envelopeOf = (request: MovePreviewRequest, market: Pool['context']['market'], step: number) => movePageIds({...request, market, binStepBps: step});
   const {pool, position} = await loadPosition(connection, input, {
     pages: (state, loaded, _funded, poolAccount) => {
-      const held = (loaded?.rows ?? []).map(row => row.id);
-      if (held.length === 0) return [];
-      const {targets, sync} = design(state, held);
-      const request = planShapeMove({...(sync ? {sync} : {}), expectedActiveBinId: state.active, maxActiveBinSlippage: 0, active: state.active, sourceIds: held, targetIds: targets, fractionPpm: 1_000_000, shape});
-      return movePageIds({...request, market: poolAccount, binStepBps: state.step});
+      if (!loaded || (loaded.rows.length === 0 && loaded.principalCredit.base + loaded.principalCredit.quote === 0n)) return [];
+      return envelopeOf(design(state, loaded), poolAccount, state.step);
     },
   });
   if (!position) throw new Error(`Position ${input.positionId} does not exist in this pool`);
-  if (position.bins.length === 0) throw new Error('The position holds no liquidity to move; deposit instead');
-  const {centre, targets, sync} = design(pool.state, position.bins);
-  const request = planShapeMove({...(sync ? {sync} : {}), expectedActiveBinId: pool.state.active, maxActiveBinSlippage: 0, active: pool.state.active, sourceIds: position.bins, targetIds: targets, fractionPpm: 1_000_000, shape});
-  const envelope = movePageIds({...request, market: pool.context.market, binStepBps: pool.state.step});
-  let core: ReturnType<typeof planRecentre>;
+  const credit = position.state.principalCredit;
+  if (position.bins.length === 0 && credit.base + credit.quote === 0n) throw new Error('The position holds no liquidity to move; deposit instead');
+  const {centre, ...request} = design(pool.state, position.state);
+  const targets = request.targets.map(target => target.id), sync = request.sync;
+  const envelope = envelopeOf(request, pool.context.market, pool.state.step);
+  let core: ReturnType<typeof planMove>;
   try {
-    core = planning('The move', () => planRecentre({
-      owner: input.owner, payer, market: pool.context.market, position: position.account, positionId: input.positionId, expectedActiveBinId: pool.state.active,
-      targetBinIds: targets, shape, ...(sync ? {syncActiveBinId: centre} : {maxActiveBinSlippage: input.slippageBins ?? 0}), compoundFees: input.compoundFees ?? false,
+    core = planning('The move', () => planMove({
+      owner: input.owner, payer, market: pool.context.market, position: position.account, request,
       pages: pageSnapshots(pool, envelope), rentForBytes: pool.rentForBytes, maximumRentLamports: input.maxRentLamports ?? U64_MAX, snapshot: previewContext(pool),
       allowEmptyPages: input.allowEmptyPages,
     }));
@@ -319,6 +359,7 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
   const activeAfter = preview.activeAfter;
   // The bins that hold liquidity after the move (a side with nothing to place stays empty).
   const binsAfter = decodePosition({key: position.address, owner: position.account.owner, data: preview.positionAfter}).rows.map(row => row.id);
+  const parked = preview.baseParked + preview.quoteParked > 0n;
   return buildPlan({
     ...input, action: 'recentre', payer, slot: pool.slot, groups: [core.instructions], rent,
     preview: {
@@ -329,7 +370,8 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
     },
     warnings: [
       ...storageWarnings(rent, core.sizingNote),
-      ...(preview.baseParked + preview.quoteParked > 0n ? ['Part of the position could not be placed in the new range and stays in the position as principal credit; withdraw it or move it into bins later.'] : []),
+      ...(binsAfter.length < targets.length ? [`Only ${binsAfter.length} of the ${targets.length} requested bins receive liquidity: the position holds nothing to place on the other side of the price (bins above the active bin take base, bins below take quote). Without a range, the next move keeps ${binsAfter.length} bins.`] : []),
+      ...(parked ? ['Part of the position could not be placed in the new range and stays in the position as principal credit. The next recentre places it again; withdraw or exit pays it out.'] : []),
     ],
   });
 }
@@ -342,6 +384,8 @@ export type WithdrawInput = LiquidityCommon & {
   bins?: readonly number[];
   /** Share of each selected bin to withdraw, in percent (0 < percent <= 100, up to 4 decimals). Default 100. */
   percent?: number;
+  /** Also pay out the position's principal credit (principal a move parked outside bins). Default: true when every bin is withdrawn in full, else false. */
+  principalCredit?: boolean;
   /** Fail unless at least this much reaches the wallet. Default 0. */
   minBaseAtoms?: bigint;
   minQuoteAtoms?: bigint;
@@ -367,7 +411,12 @@ export type WithdrawPreview = {
   positionRowsAfter: number;
 };
 
-function valueOf(pool: Pool, position: Position): PositionValue {
+export function valueOf(pool: Pool, position: Position): PositionValue {
+  // With no bins there is nothing to preview: the position is its two credit balances.
+  if (position.bins.length === 0) return {
+    principal: {baseAtoms: position.state.principalCredit.base, quoteAtoms: position.state.principalCredit.quote},
+    fees: {baseAtoms: position.state.feeCredit.base, quoteAtoms: position.state.feeCredit.quote},
+  };
   const v = planning('Valuing the position', () => previewSelectedOwner(contextForPages(pool, pagesOfBins(position.bins)), position.owner, [{id: position.positionId, account: position.account}]));
   return {principal: {baseAtoms: v.principalBase, quoteAtoms: v.principalQuote}, fees: {baseAtoms: v.feeBaseWhole, quoteAtoms: v.feeQuoteWhole}};
 }
@@ -388,14 +437,16 @@ export async function planWithdraw(connection: Reader, input: WithdrawInput): Pr
   const selected = [...new Set(input.bins ?? position.bins)].sort((a, b) => a - b);
   for (const id of selected) if (!held.has(id)) throw new Error(`The position does not hold bin ${id}`);
   const rows = selected.map(id => ({id, shares: (held.get(id)! * BigInt(ppm)) / 1_000_000n})).filter(row => row.shares > 0n);
-  if (rows.length === 0) throw new Error('Nothing to withdraw: the selected share of every bin rounds to zero');
+  const everything = rows.length === position.bins.length && ppm === 1_000_000;
+  const credit = position.state.principalCredit, hasCredit = credit.base + credit.quote > 0n;
+  const drawCredit = (input.principalCredit ?? everything) && hasCredit;
+  if (rows.length === 0 && !drawCredit) throw new Error(position.bins.length === 0 ? 'The position holds no liquidity to withdraw; use exit to claim its fees and close it' : 'Nothing to withdraw: the selected share of every bin rounds to zero');
   const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: 0n, quote: 0n}, unwrapSol: input.unwrapSol});
   const core = planning('The withdrawal', () => planPartialWithdraw({
     owner: input.owner, market: pool.address, positionId: input.positionId, base: wallet.base, quote: wallet.quote, tokenContext: requireTokenContext(pool, input.tokenContext),
-    pages: pagesOfBins(rows.map(row => row.id)).map(page => pageAddress(pool.address, page)), rows,
-    minimumNetBase: input.minBaseAtoms ?? 0n, minimumNetQuote: input.minQuoteAtoms ?? 0n, position: position.account, rentForBytes: pool.rentForBytes,
+    pages: pagesOfBins(rows.map(row => row.id)).map(page => pageAddress(pool.address, page)), rows, ...(drawCredit ? {principalCreditBase: ALL, principalCreditQuote: ALL} : {}),
+    minimumNetBase: atoms('minBaseAtoms', input.minBaseAtoms ?? 0n), minimumNetQuote: atoms('minQuoteAtoms', input.minQuoteAtoms ?? 0n), position: position.account, rentForBytes: pool.rentForBytes,
   }));
-  const everything = rows.length === position.bins.length && ppm === 1_000_000;
   return buildPlan({
     ...input, action: 'withdraw', payer, slot: pool.slot, groups: [[...wallet.before, ...core.instructions, ...wallet.after]],
     rent: rentSummary(core.rent, null, wallet),
@@ -404,7 +455,12 @@ export async function planWithdraw(connection: Reader, input: WithdrawInput): Pr
       rows: rows.map(row => ({bin: row.id, shares: row.shares, allShares: row.shares === held.get(row.id)})),
       positionBefore: valueOf(pool, position), positionRowsAfter: core.rows.requiredRows,
     },
-    warnings: [...wallet.warnings, ...(everything ? ['This withdraws all liquidity but leaves the position open with its earned fees. Use exit to claim the fees and reclaim the position rent in the same transaction.'] : [])],
+    warnings: [
+      ...wallet.warnings,
+      ...(everything ? ['This withdraws all liquidity but leaves the position open with its earned fees. Use exit to claim the fees and reclaim the position rent in the same transaction.'] : []),
+      ...(hasCredit && !drawCredit ? [`The position also holds principal credit (${credit.base} base, ${credit.quote} quote atoms) outside its bins; it stays in the position. Pass principalCredit: true to pay it out.`] : []),
+      ...(rows.length > 64 ? [`This removes ${rows.length} bins in one instruction, more than the 64 the exit planner stages at a time; simulate it, and withdraw in parts if it runs out of compute.`] : []),
+    ],
   });
 }
 
@@ -477,7 +533,8 @@ export type ExitPreview = {
 /**
  * Leave a position entirely: withdraw all liquidity and principal credit,
  * claim every fee, close the position and get its rent back. One transaction
- * for positions of up to about 64 bins; larger positions are staged in order.
+ * for most positions; one of several hundred bins is staged over several
+ * transactions, in order.
  */
 export async function planExitPosition(connection: Reader, input: ExitInput): Promise<Plan<ExitPreview>> {
   const payer = input.payer ?? input.owner;
@@ -485,19 +542,26 @@ export async function planExitPosition(connection: Reader, input: ExitInput): Pr
   if (!position) throw new Error(`Position ${input.positionId} does not exist in this pool`);
   const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: 0n, quote: 0n}, unwrapSol: input.unwrapSol});
   const tokenContext = requireTokenContext(pool, input.tokenContext);
+  const minBase = atoms('minBaseAtoms', input.minBaseAtoms ?? 0n), minQuote = atoms('minQuoteAtoms', input.minQuoteAtoms ?? 0n);
+  if (minBase + minQuote > 0n && position.bins.length > 64) throw new Error('minBaseAtoms and minQuoteAtoms apply to one withdrawal step; this position has more than 64 bins and is withdrawn in several steps. Omit the minimums and check the simulation, or withdraw in parts first.');
   const core = planning('The exit', () => planOwnerExit({
     owner: input.owner, feePayer: payer, market: pool.address, baseVault: pool.base.vault, quoteVault: pool.quote.vault, userBase: wallet.base.recipient, userQuote: wallet.quote.recipient,
     positionId: input.positionId, rows: position.state.rows.map(row => ({id: row.id, shares: row.shares})), principalCredit: position.state.principalCredit,
-    pages: pagesOfBins(position.bins).map(page => pageAddress(pool.address, page)), minimumBase: input.minBaseAtoms ?? 0n, minimumQuote: input.minQuoteAtoms ?? 0n,
+    pages: pagesOfBins(position.bins).map(page => pageAddress(pool.address, page)), minimumBase: minBase, minimumQuote: minQuote,
     baseTokenProgram: pool.base.program, quoteTokenProgram: pool.quote.program, ...(tokenContext ? {tokenContext} : {}),
   }));
   const groups = core.transactions.map(instructions => instructions.filter(ix => !ix.programId.equals(ComputeBudgetProgram.programId)));
-  groups[0] = [...wallet.before, ...groups[0]];
-  groups[groups.length - 1] = [...groups[groups.length - 1], ...wallet.after];
-  return buildPlan({
-    ...input, action: 'exit', payer, slot: pool.slot, groups, separateGroups: true,
+  const build = (list: typeof groups) => buildPlan({
+    ...input, action: 'exit', payer, slot: pool.slot, groups: list, separateGroups: true,
     rent: {paidLamports: wallet.rentLamports, pageLamports: 0n, refundedLamports: position.account.lamports + wallet.refundLamports, newPages: []},
     preview: {positionId: input.positionId, position: position.address, range: describeBins(pool, position.bins), value: valueOf(pool, position), positionRentLamports: position.account.lamports},
     warnings: wallet.warnings,
   });
+  // Token-account setup and cleanup ride with the first and last step when they fit; a step
+  // already filled to the packet gets them as steps of their own instead.
+  try { return build(groups.map((group, i) => [...(i === 0 ? wallet.before : []), ...group, ...(i === groups.length - 1 ? wallet.after : [])])); }
+  catch (error) {
+    if (!(error instanceof AtomicTransactionError)) throw error;
+    return build([wallet.before, ...groups, wallet.after]);
+  }
 }

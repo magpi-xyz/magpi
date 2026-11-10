@@ -2,16 +2,16 @@
 
 Every flow is a method on `magpi.plan`, takes one input object and returns a `Plan`. All inputs share:
 
-| Field | Meaning |
-|---|---|
-| `pool` | The pool's address |
-| `owner` | The wallet that owns the position (`user` for a swap, `creator` for a new pool) |
-| `payer` | Pays rent and fees; defaults to the owner |
-| `maxRentLamports` | Refuse the plan if it would pay more rent than this |
-| `microLamports` | Priority fee per compute unit |
-| `tokenContext` | Token-2022 pools only (see README, "Current limits") |
+| Field | Meaning | Not on |
+|---|---|---|
+| `pool` | The pool's address | `createPool` (it makes one) |
+| `owner` | The wallet that owns the position. A swap names its `user`, a new pool its `creator`. | |
+| `payer` | Pays rent and fees; defaults to the owner | `createPool` (the creator pays) |
+| `maxRentLamports` | Refuse the plan if the rent it pays, storage and token accounts together, exceeds this | `swap`, `syncActiveBin` |
+| `microLamports` | Priority fee per compute unit. `prepare` keeps it. | |
+| `tokenContext` | Token-2022 pools only (see README, "Current limits") | `swap` (it takes `hookAccounts`) |
 
-Token accounts are handled for you. A missing one is created in the same transaction. For a wrapped-SOL side, native SOL is wrapped by exactly the shortfall, and a wrapped-SOL account the plan had to create is closed again at the end, so its rent and any unused SOL come back as native SOL. `wrapSol: false` and `unwrapSol: true | false` override that.
+Token accounts are handled for you. A missing one is created in the same transaction. For a wrapped-SOL side, native SOL is wrapped by exactly what the flow takes beyond the account's balance (a deposit that lets the price move, `slippageBins` above 0, wraps up to its maximum instead). A wrapped-SOL account the plan had to create is closed again at the end, so its rent and any unused SOL come back as native SOL. `wrapSol: false` and `unwrapSol: true | false` override that.
 
 ## Choosing bins: `range`
 
@@ -80,7 +80,9 @@ magpi.plan.recentre({pool, owner, positionId, range: {below: 5, above: 5}, shape
 magpi.plan.recentre({pool, owner, positionId, centre: {price: '87.1'}, syncPoolPrice: true})
 ```
 
-One `move_liquidity`. No token leaves the pool. Storage is resized to the new range in the same transaction, so narrowing refunds rent. `preview.to` is the bins that hold liquidity afterwards; `preview.requested` is the bins asked for (a side the position has nothing to place in stays empty). `preview.parked` is anything that could not be placed and stays in the position as principal credit.
+One `move_liquidity`. No token leaves the pool. Principal credit the position holds from an earlier move is placed again along with the bins.
+
+A position that holds only one token can fill only one side of a range: bins above the price take base, bins below take quote. The plan warns when fewer bins are filled than asked for. Without `range`, the new range has as many bins as the position holds now, so give `range` to keep a width. Storage is resized to the new range in the same transaction, so narrowing refunds rent. `preview.to` is the bins that hold liquidity afterwards; `preview.requested` is the bins asked for (a side the position has nothing to place in stays empty). `preview.parked` is anything that could not be placed and stays in the position as principal credit.
 
 `syncPoolPrice: true` also moves the pool's active bin to the centre in the same instruction. See "Moving the price without a trade" in concepts.md.
 
@@ -90,7 +92,7 @@ One `move_liquidity`. No token leaves the pool. Storage is resized to the new ra
 magpi.plan.withdraw({pool, owner, positionId, bins?, percent?: 100, minBaseAtoms?, minQuoteAtoms?, unwrapSol?})
 ```
 
-Withdraws `percent` of each selected bin and shrinks the position to the rows that remain. Earned fees stay in the position. To take everything, claim the fees and get the position rent back, use `exit`.
+Withdraws `percent` of each selected bin and shrinks the position to the rows that remain. Earned fees stay in the position. `principalCredit: true` also pays out principal held outside bins; that is the default when every bin is withdrawn in full. To take everything, claim the fees and get the position rent back, use `exit`.
 
 ## settleFees
 
@@ -108,7 +110,7 @@ magpi.plan.settleFees({pool, owner, positionId, compound: true})    // reinvest,
 magpi.plan.exit({pool, owner, positionId, minBaseAtoms?, minQuoteAtoms?, unwrapSol?})
 ```
 
-Withdraws all liquidity and principal credit, claims every fee, closes the position and returns its rent. One transaction for positions of up to about 64 bins; larger ones are staged, and the plan warns that they are not atomic together.
+Withdraws all liquidity and principal credit, claims every fee, closes the position and returns its rent. One transaction for most positions; one of several hundred bins is staged over several transactions, and the plan warns that they are not atomic together. `minBaseAtoms` and `minQuoteAtoms` are available for positions of up to 64 bins.
 
 ## syncActiveBin
 
@@ -136,5 +138,8 @@ await magpi.findPositions({owner});
 |---|---|---|
 | `MagpiPlanError` | The plan would fail; `code` names why (`Dust`, `NoTarget`, `Inventory`, ...) | Change the request as the message says |
 | `MagpiSimulationError` | The simulation failed; `diagnostic` names the program error and a next step | Follow `diagnostic.nextAction`; never loosen limits automatically |
+| `AtomicTransactionError` | An action does not fit one transaction (size or account count) | Use a smaller range or fewer bins |
+| `CreationError` | A new pool's terms were refused; `code` names the part (`mint`, `anchor`, `duplicate`, ...) | Change the terms as the message says |
 | `IncoherentReadError` | The pool kept changing during the read | Retry |
 | `AccountNotFoundError` | A required account does not exist | Check the address |
+| `Error` | The request itself is invalid (a bad range, a missing option) | Fix the input the message names |
