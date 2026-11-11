@@ -127,8 +127,8 @@ export type CreatePoolInput = {
         positionId?: bigint;
         range: RangeInput;
         shape?: ShapeInput;
-        maxAtomsA: bigint;
-        maxAtomsB: bigint;
+        maxBaseAtoms: bigint;
+        maxQuoteAtoms: bigint;
         wrapSol?: boolean;
         unwrapSol?: boolean;
     };

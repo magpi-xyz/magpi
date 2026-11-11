@@ -17,13 +17,17 @@ test('create pool: the pool, its page, the position and the first deposit are on
   // "0.09 QUOTE per BASE": the pool orders the pair itself, so the price is given per named mint.
   const plan = await magpi.plan.createPool({
     creator: OWNER, mintA: QUOTE, mintB: BASE, binStepBps: 25, minFeeRatePpb: 1_000_000, feePolicy, initialPrice: {of: BASE, price: '0.09'},
-    deposit: {range: {below: 3, above: 3}, maxAtomsA: 400_000n, maxAtomsB: 400_000n},
+    deposit: {range: {below: 3, above: 3}, maxBaseAtoms: 400_000n, maxQuoteAtoms: 300_000n},
   });
   assert.ok(plan.preview.pool.equals(marketAddress(BASE, QUOTE, 25, 1_000_000, feePolicy)));
   assert.ok(plan.preview.baseMint.equals(BASE)); assert.ok(plan.preview.quoteMint.equals(QUOTE));
   assert.equal(plan.transactions.length, 1); assert.ok(plan.transactions[0].wireBytes <= 1232);
   assert.deepEqual(magpiNames(plan.transactions[0].instructions), ['initialize_pool', 'initialize_bin_page', 'initialize_position', 'add_liquidity']);
   assert.ok(Math.abs(plan.preview.initialPrice / 0.09 - 1) < 0.0013, 'within half a 25 bp bin of the asked price');
+  // Amounts are per base and quote, whatever order the mints were given in (here the quote mint came first).
+  const deposit = plan.transactions[0].instructions.map(ix => { try { return decodeInstruction(ix.data); } catch { return null; } }).find(d => d?.name === 'add_liquidity')!;
+  const caps = (deposit.args as {args: {max_base_amount: bigint; max_quote_amount: bigint}}).args;
+  assert.deepEqual([caps.max_base_amount, caps.max_quote_amount], [400_000n, 300_000n]);
   // The same price stated from the other side lands on the same bin.
   const inverse = await magpi.plan.createPool({creator: OWNER, mintA: BASE, mintB: QUOTE, binStepBps: 25, minFeeRatePpb: 1_000_000, feePolicy, initialPrice: {of: QUOTE, price: 1 / 0.09}});
   assert.equal(inverse.preview.initialActiveBinId, plan.preview.initialActiveBinId);

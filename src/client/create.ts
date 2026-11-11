@@ -48,9 +48,13 @@ export type CreatePoolInput = {
     /** `below`/`above` count from the starting bin. */
     range: RangeInput;
     shape?: ShapeInput;
-    /** Most atoms of `mintA` and `mintB` that may leave the wallet. */
-    maxAtomsA: bigint;
-    maxAtomsB: bigint;
+    /**
+     * Most atoms of the base and the quote token that may leave the wallet.
+     * The pool's base is the mint that sorts lower by address bytes:
+     * `canonicalPair(mintA, mintB)` returns `[base, quote]`.
+     */
+    maxBaseAtoms: bigint;
+    maxQuoteAtoms: bigint;
     wrapSol?: boolean;
     unwrapSol?: boolean;
   };
@@ -105,11 +109,12 @@ export async function planCreatePool(connection: Connection, input: CreatePoolIn
     if (!admitted) throw new Error('This pair has no admitted anchor yet. Its first Anchor Adaptive pool must pass `anchor`: the eight source accounts (anchor record first), revision 1 and the launch proofs.');
     anchor = {accounts: admitted.keys, revision: admitted.revision};
   }
-  const fromA = (a: bigint, b: bigint) => (input.mintA.equals(baseMint) ? {base: a, quote: b} : {base: b, quote: a});
-  const budget = input.deposit ? fromA(input.deposit.maxAtomsA, input.deposit.maxAtomsB) : null;
+  const budget = input.deposit ? {base: input.deposit.maxBaseAtoms, quote: input.deposit.maxQuoteAtoms} : null;
+  // The preflight takes the amounts in the order the mints were given.
+  const inGivenOrder = budget && (input.mintA.equals(baseMint) ? {grossA: budget.base, grossB: budget.quote} : {grossA: budget.quote, grossB: budget.base});
   const preflight = await preflightCreation(connection, {
     initialActiveBinId: active, payer: input.creator, mintA: input.mintA, mintB: input.mintB, binStepBps: input.binStepBps, minFeeRatePpb: input.minFeeRatePpb,
-    feePolicy: input.feePolicy, ...(anchor ? {anchor} : {}), ...(input.deposit ? {initial: {grossA: input.deposit.maxAtomsA, grossB: input.deposit.maxAtomsB}} : {}),
+    feePolicy: input.feePolicy, ...(anchor ? {anchor} : {}), ...(inGivenOrder ? {initial: inGivenOrder} : {}),
   });
   if (!rentAccount) throw new AccountNotFoundError('Rent sysvar');
   const lamportsPerByteYear = rentAccount.data.readBigUInt64LE(0), threshold = rentAccount.data.readDoubleLE(8);

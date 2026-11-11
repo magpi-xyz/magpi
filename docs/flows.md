@@ -46,9 +46,11 @@ On an Anchor Adaptive pool the fee is not fixed: when the pool's own bins are pr
 magpi.plan.createPool({
   creator, mintA, mintB, binStepBps, minFeeRatePpb, feePolicy,
   initialPrice: {of: mintA, price: '86.5'},          // or initialActiveBinId
-  deposit: {range: {below: 4, above: 4}, maxAtomsA, maxAtomsB},   // optional
+  deposit: {range: {below: 4, above: 4}, maxBaseAtoms, maxQuoteAtoms},   // optional
 })
 ```
+
+`mintA` and `mintB` name the pair in either order; everything per token is base and quote, as in every other flow. The base is the mint that sorts lower by address bytes: `canonicalPair(mintA, mintB)` returns `[base, quote]`, and the plan's preview says which is which.
 
 Creation is permissionless. The pair, bin step, minimum fee and fee policy are the pool's identity and never change. The starting price is not part of the identity, and a pool opened away from the market price is arbitraged at once, so set it deliberately.
 

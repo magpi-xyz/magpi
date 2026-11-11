@@ -5,8 +5,11 @@
  *   MAGPI_RPC_URL=...  MAGPI_CREATOR=<wallet>  MAGPI_MINT_A=<mint>  MAGPI_MINT_B=<mint> \
  *   MAGPI_PRICE_OF=<one of the mints>  MAGPI_PRICE=<units of the other token per one of it> \
  *   MAGPI_POLICY=regime|anchor  [MAGPI_BIN_STEP_BPS=25]  [MAGPI_MIN_FEE_PPB=1000000] \
- *   [MAGPI_ATOMS_A=1000000]  [MAGPI_ATOMS_B=1000000]  [MAGPI_BINS_EACH_SIDE=4] \
+ *   [MAGPI_BASE_ATOMS=1000000]  [MAGPI_QUOTE_ATOMS=1000000]  [MAGPI_BINS_EACH_SIDE=4] \
  *   npx tsx examples/create-pool.ts
+ *
+ * Amounts are per the pool's base and quote: the base is the mint that sorts
+ * lower by address bytes (`canonicalPair` returns `[base, quote]`).
  *
  * `anchor` prices the pool against the pair's admitted external pool (it must
  * already be admitted for the pair); `regime` uses the built-in volatility fee
@@ -31,7 +34,7 @@ const plan = await magpi.plan.createPool({
   binStepBps, minFeeRatePpb: Number(env('MAGPI_MIN_FEE_PPB', '1000000')),
   feePolicy: anchor ? ANCHOR_ADAPTIVE_DEFAULTS.feePolicy : regimeAdaptivePreset(binStepBps),
   initialPrice: {of: new PublicKey(env('MAGPI_PRICE_OF')), price: env('MAGPI_PRICE')},
-  deposit: {range: {below: each, above: each}, maxAtomsA: BigInt(env('MAGPI_ATOMS_A', '1000000')), maxAtomsB: BigInt(env('MAGPI_ATOMS_B', '1000000'))},
+  deposit: {range: {below: each, above: each}, maxBaseAtoms: BigInt(env('MAGPI_BASE_ATOMS', '1000000')), maxQuoteAtoms: BigInt(env('MAGPI_QUOTE_ATOMS', '1000000'))},
 });
 console.log(json({preview: plan.preview, rent: plan.rent, transactions: plan.transactions.map(t => ({bytes: t.wireBytes, instructions: t.instructions.length})), warnings: plan.warnings}));
 const simulation = await magpi.simulate(plan);

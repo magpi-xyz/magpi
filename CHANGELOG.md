@@ -16,6 +16,7 @@ First release.
 - Plans for every flow, each returned unsigned with a preview, the rent it pays and gets back, and warnings: `swap`, `createPool`, `openPosition`, `deposit`, `recentre`, `withdraw`, `settleFees`, `exit`, `syncActiveBin`.
 - `simulate` and `prepare`: check a plan against the chain and size its compute limit before signing.
 - Prices and ranges in human units, in either orientation of the pair.
+- Tokens are named base and quote everywhere a value is per token. `mintA`/`mintB` only name an unordered pair (`createPool`, `findPools`, `anchorAddress`); `canonicalPair` returns `[base, quote]`.
 - Regime Adaptive and Anchor Adaptive pools. The anchor's accounts are found from the pool alone.
 
 - Plan warnings carry a stable `code` (`PlanWarningCode`) and a `message` for people. `describe()` JSON has a `schemaVersion`.
