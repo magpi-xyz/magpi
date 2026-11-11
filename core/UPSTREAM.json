@@ -1,5 +1,5 @@
 {
-  "commit": "4c386d4f501442fbdae7d3535ed754a81899bc71",
+  "commit": "46022abda83991cece71a7a0212c53351af9c2ad",
   "sdkPackageSha256": "e9fd2d063f92604c4e110057b68a53b954efcaa867599017d9141865b764a3f0",
   "note": "Generated. core/ is exported from the upstream Magpi SDK at this commit; tools/check-core.mjs verifies every file against the hashes below.",
   "files": {
