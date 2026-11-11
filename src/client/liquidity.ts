@@ -450,7 +450,8 @@ export async function planWithdraw(connection: Reader, input: WithdrawInput): Pr
     pages: pagesOfBins(rows.map(row => row.id)).map(page => pageAddress(pool.address, page)), rows, ...(drawCredit ? {principalCreditBase: ALL, principalCreditQuote: ALL} : {}),
     minimumNetBase: atoms('minBaseAtoms', input.minBaseAtoms ?? 0n), minimumNetQuote: atoms('minQuoteAtoms', input.minQuoteAtoms ?? 0n), position: position.account, rentForBytes: pool.rentForBytes,
   }));
-  return buildPlan({
+  const pageCount = pagesOfBins(rows.map(row => row.id)).length;
+  const build = () => buildPlan({
     ...input, action: 'withdraw', payer, slot: pool.slot, groups: [[...wallet.before, ...core.instructions, ...wallet.after]],
     rent: rentSummary(core.rent, null, wallet),
     preview: {
@@ -465,6 +466,11 @@ export async function planWithdraw(connection: Reader, input: WithdrawInput): Pr
       ...(rows.length > 64 ? [`This removes ${rows.length} bins in one instruction, more than the 64 the exit planner stages at a time; simulate it, and withdraw in parts if it runs out of compute.`] : []),
     ],
   });
+  try { return build(); }
+  catch (error) {
+    if (!(error instanceof AtomicTransactionError) || pageCount <= 8) throw error;
+    throw new Error(`The selected bins sit on ${pageCount} pages, more than one transaction can name. Pass \`bins\` to withdraw a few pages at a time.`, {cause: error});
+  }
 }
 
 // ------------------------------------------------------------------ fees
@@ -547,12 +553,17 @@ export async function planExitPosition(connection: Reader, input: ExitInput): Pr
   const tokenContext = requireTokenContext(pool, input.tokenContext);
   const minBase = atoms('minBaseAtoms', input.minBaseAtoms ?? 0n), minQuote = atoms('minQuoteAtoms', input.minQuoteAtoms ?? 0n);
   if (minBase + minQuote > 0n && position.bins.length > 64) throw new Error('minBaseAtoms and minQuoteAtoms apply to one withdrawal step; this position has more than 64 bins and is withdrawn in several steps. Omit the minimums and check the simulation, or withdraw in parts first.');
-  const core = planning('The exit', () => planOwnerExit({
+  const tooManyPages = (cause: unknown) => new Error(`This position's bins sit on ${pagesOfBins(position.bins).length} pages, more than one transaction can name. Withdraw some of the bins first (plan.withdraw with \`bins\`, a few pages at a time), then exit.`, {cause});
+  const exitPlan = () => planOwnerExit({
     owner: input.owner, feePayer: payer, market: pool.address, baseVault: pool.base.vault, quoteVault: pool.quote.vault, userBase: wallet.base.recipient, userQuote: wallet.quote.recipient,
     positionId: input.positionId, rows: position.state.rows.map(row => ({id: row.id, shares: row.shares})), principalCredit: position.state.principalCredit,
     pages: pagesOfBins(position.bins).map(page => pageAddress(pool.address, page)), minimumBase: minBase, minimumQuote: minQuote,
     baseTokenProgram: pool.base.program, quoteTokenProgram: pool.quote.program, ...(tokenContext ? {tokenContext} : {}),
-  }));
+  });
+  const core = planning('The exit', () => {
+    try { return exitPlan(); }
+    catch (error) { throw error instanceof Error && /versioned transport/.test(error.message) ? tooManyPages(error) : error; }
+  });
   const groups = core.transactions.map(instructions => instructions.filter(ix => !ix.programId.equals(ComputeBudgetProgram.programId)));
   const build = (list: typeof groups) => buildPlan({
     ...input, action: 'exit', payer, slot: pool.slot, groups: list, separateGroups: true,

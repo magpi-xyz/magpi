@@ -6,7 +6,7 @@ import {PublicKey, SystemProgram, type TransactionInstruction} from '@solana/web
 import {PROGRAM_ID} from '../core/src/index.js';
 import {ALL, decodeInstruction, pageAddress, positionAddress} from '../core/src/market.js';
 import {creditPosition, syntheticMarket, vault} from '../core/tests/support/synthetic-market.js';
-import {Magpi, MagpiPlanError, ASSOCIATED_TOKEN_PROGRAM, associatedTokenAddress, describePosition, strategies} from '../src/index.js';
+import {Magpi, MagpiPlanError, ASSOCIATED_TOKEN_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, associatedTokenAddress, describePosition, strategies, vaultAccountBytes, walletAccountBytes} from '../src/index.js';
 import {ACTIVE, BASE, MemoryChain, OWNER, PAGE, POSITION_ID, QUOTE, STEP, poolWithPosition} from './support/chain.js';
 
 const names = (instructions: TransactionInstruction[]) => instructions.map(ix =>
@@ -148,4 +148,19 @@ test('a deposit wraps only the SOL it takes, not its maximum', async () => {
   assert.equal(bids.preview.deposit.baseAtoms, 0n);
   assert.ok(!bids.transactions[0].instructions.some(ix => ix.programId.equals(SystemProgram.programId)), 'no SOL transfer');
   assert.ok(bids.warnings.every(w => !/wallet holds/.test(w)));
+});
+
+test('token account sizes: classic 165 bytes; Token-2022 adds the fixed-owner record and what the mint requires', () => {
+  const mint = (owner: PublicKey, extensions: [number, number][]) => {
+    const tlv = Buffer.concat(extensions.map(([type, length]) => { const b = Buffer.alloc(4 + length); b.writeUInt16LE(type, 0); b.writeUInt16LE(length, 2); return b; }));
+    const data = extensions.length ? Buffer.concat([Buffer.alloc(165), Buffer.from([1]), tlv]) : Buffer.alloc(82);
+    return {key: BASE, owner, data, lamports: 1n, executable: false};
+  };
+  assert.deepEqual([walletAccountBytes(mint(TOKEN_PROGRAM, [])), vaultAccountBytes(mint(TOKEN_PROGRAM, []))], [165, 165]);
+  assert.deepEqual([walletAccountBytes(mint(TOKEN_2022_PROGRAM, [])), vaultAccountBytes(mint(TOKEN_2022_PROGRAM, []))], [170, 165]);
+  // Transfer fee (type 1, 108 bytes on the mint) and a transfer hook (type 14, 64 bytes).
+  const taxed = mint(TOKEN_2022_PROGRAM, [[1, 108], [14, 64]]);
+  assert.deepEqual([walletAccountBytes(taxed), vaultAccountBytes(taxed)], [170 + 12 + 5, 165 + 12 + 5 + 1]);
+  // Metadata pointer (type 18) asks nothing of token accounts.
+  assert.deepEqual([walletAccountBytes(mint(TOKEN_2022_PROGRAM, [[18, 64]])), vaultAccountBytes(mint(TOKEN_2022_PROGRAM, [[18, 64]]))], [170, 165]);
 });

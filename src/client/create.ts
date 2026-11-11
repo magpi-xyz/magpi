@@ -16,7 +16,7 @@ import {describeBins, type BinRange} from './liquidity.js';
 import {buildPlan, type BuildOptions, type Plan} from './plan.js';
 import {loadPool, type Pool} from './pool.js';
 import {binFromPrice, binPrice, type PriceInput} from './price.js';
-import {TOKEN_ACCOUNT_BYTES, associatedTokenAddress, mintDecimals} from './tokens.js';
+import {associatedTokenAddress, mintDecimals, vaultAccountBytes, walletAccountBytes} from './tokens.js';
 
 const U64_MAX = (1n << 64n) - 1n;
 
@@ -84,8 +84,8 @@ export async function planCreatePool(connection: Connection, input: CreatePoolIn
   if (!baseAccount) throw new AccountNotFoundError('Mint', baseMint);
   if (!quoteAccount) throw new AccountNotFoundError('Mint', quoteMint);
   const tokens = {
-    base: {mint: baseMint, program: baseAccount.owner, decimals: mintDecimals(baseAccount)},
-    quote: {mint: quoteMint, program: quoteAccount.owner, decimals: mintDecimals(quoteAccount)},
+    base: {mint: baseMint, program: baseAccount.owner, decimals: mintDecimals(baseAccount), accountBytes: walletAccountBytes(baseAccount)},
+    quote: {mint: quoteMint, program: quoteAccount.owner, decimals: mintDecimals(quoteAccount), accountBytes: walletAccountBytes(quoteAccount)},
   };
   const grid = {...tokens, state: {step: input.binStepBps}} as unknown as Pool;
   if ((input.initialPrice === undefined) === (input.initialActiveBinId === undefined)) throw new Error('Give exactly one of initialPrice and initialActiveBinId');
@@ -112,7 +112,7 @@ export async function planCreatePool(connection: Connection, input: CreatePoolIn
   if (!rentAccount) throw new AccountNotFoundError('Rent sysvar');
   const lamportsPerByteYear = rentAccount.data.readBigUInt64LE(0), threshold = rentAccount.data.readDoubleLE(8);
   const rentForBytes = (bytes: number) => BigInt(Math.floor(Number(BigInt(128 + bytes) * lamportsPerByteYear) * threshold));
-  const poolRent = rentForBytes(marketAccountSize(input.feePolicy, input.minFeeRatePpb)) + 2n * rentForBytes(TOKEN_ACCOUNT_BYTES);
+  const poolRent = rentForBytes(marketAccountSize(input.feePolicy, input.minFeeRatePpb)) + rentForBytes(vaultAccountBytes(baseAccount)) + rentForBytes(vaultAccountBytes(quoteAccount));
   const warnings = preflight.warnings.map(w => w.message);
   const previewBase = {
     pool: preflight.market, baseMint, quoteMint, initialActiveBinId: active, initialPrice: binPrice(grid, active),

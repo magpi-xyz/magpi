@@ -8,7 +8,7 @@ import {decodeMarket} from '../../core/src/state.js';
 import {AccountNotFoundError, IncoherentReadError, readAccounts, type ChainAccount, type Reader} from './accounts.js';
 import {resolveAnchor, type AnchorContext} from './anchor.js';
 import {fundedPages, pagesOfBins, swapPages, type FundedPages} from './directory.js';
-import {mintDecimals} from './tokens.js';
+import {mintDecimals, walletAccountBytes} from './tokens.js';
 
 /** The decoded pool account. Amounts are token atoms; rates are parts per billion. */
 export type PoolState = ReturnType<typeof decodeMarket>;
@@ -22,6 +22,8 @@ export type PoolToken = {
   vault: PublicKey;
   /** Atoms held by the vault. */
   vaultBalance: bigint;
+  /** Size in bytes of a wallet's token account for this mint (165 unless a Token-2022 mint needs more). */
+  accountBytes: number;
 };
 
 export type Pool = {
@@ -156,7 +158,7 @@ export async function loadPool(connection: Reader, address: PublicKey, options: 
       ...(token2022 ? {tokenMints: [asMarketAccount(baseMint), asMarketAccount(quoteMint)], clock: asMarketAccount(clock)} : {}),
     };
     const token = (mint: ChainAccount, program: PublicKey, vault: ChainAccount): PoolToken =>
-      ({mint: mint.key, program, decimals: mintDecimals(mint), vault: vault.key, vaultBalance: vault.data.readBigUInt64LE(64)});
+      ({mint: mint.key, program, decimals: mintDecimals(mint), vault: vault.key, vaultBalance: vault.data.readBigUInt64LE(64), accountBytes: walletAccountBytes(mint)});
     return {
       address, slot, timestamp, account: pool, state: fresh,
       base: token(baseMint, fresh.baseProgram, baseVault),

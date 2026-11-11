@@ -12,7 +12,7 @@ import type {ChainAccount} from './accounts.js';
 export const ASSOCIATED_TOKEN_PROGRAM = new PublicKey('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
 /** Wrapped SOL: the mint that stands for native SOL inside token programs. */
 export const WRAPPED_SOL_MINT = new PublicKey('So11111111111111111111111111111111111111112');
-/** Rent-exempt lamports of a classic 165-byte token account. */
+/** Size of a classic token account. Token-2022 accounts can be larger: see `walletAccountBytes`. */
 export const TOKEN_ACCOUNT_BYTES = 165;
 
 export {TOKEN_PROGRAM, TOKEN_2022_PROGRAM};
@@ -61,6 +61,39 @@ export function unwrapSol(p: {owner: PublicKey}): TransactionInstruction {
     ],
     data: Buffer.from([9]),
   });
+}
+
+/** Extension types a Token-2022 mint carries (empty for a classic mint or one without extensions). */
+function mintExtensions(mint: ChainAccount): number[] {
+  const types: number[] = [], data = mint.data;
+  if (!mint.owner.equals(TOKEN_2022_PROGRAM) || data.length <= 166) return types;
+  for (let at = 166; at + 4 <= data.length;) {
+    const type = data.readUInt16LE(at), length = data.readUInt16LE(at + 2);
+    if (type === 0) break;
+    types.push(type);
+    at += 4 + length;
+  }
+  return types;
+}
+
+// Bytes each mint extension adds to a token account of that mint: transfer fee (1),
+// non-transferable (9), transfer hook (14), pausable (26). Each is a 4-byte header plus its data.
+const ACCOUNT_EXTENSION_BYTES: Record<number, number> = {1: 12, 9: 4, 14: 5, 26: 4};
+
+/**
+ * Size of an associated token account of `mint`: 165 bytes for a classic mint.
+ * Under Token-2022 the account also records that its owner is fixed, plus
+ * whatever the mint's extensions require of its accounts.
+ */
+export function walletAccountBytes(mint: ChainAccount): number {
+  if (!mint.owner.equals(TOKEN_2022_PROGRAM)) return TOKEN_ACCOUNT_BYTES;
+  return 170 + mintExtensions(mint).reduce((sum, type) => sum + (ACCOUNT_EXTENSION_BYTES[type] ?? 0), 0);
+}
+
+/** Size of the pool vault the program creates for `mint` (the program's own sizing rule). */
+export function vaultAccountBytes(mint: ChainAccount): number {
+  const extra = mintExtensions(mint).reduce((sum, type) => sum + (type === 9 ? 8 : ACCOUNT_EXTENSION_BYTES[type] ?? 0), 0);
+  return extra === 0 ? TOKEN_ACCOUNT_BYTES : TOKEN_ACCOUNT_BYTES + extra + 1;
 }
 
 /** Decimals of a mint account (classic or Token-2022). */

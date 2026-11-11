@@ -121,7 +121,7 @@ export type WalletTokens = {
  * token's account is neither created nor required.
  */
 export function walletTokens(p: {
-  pool: {base: Pick<Pool['base'], 'mint' | 'program' | 'vault'>; quote: Pick<Pool['quote'], 'mint' | 'program' | 'vault'>; rentForBytes: Pool['rentForBytes']}; owner: PublicKey; payer: PublicKey;
+  pool: {base: Pick<Pool['base'], 'mint' | 'program' | 'vault'> & {accountBytes?: number}; quote: Pick<Pool['quote'], 'mint' | 'program' | 'vault'> & {accountBytes?: number}; rentForBytes: Pool['rentForBytes']}; owner: PublicKey; payer: PublicKey;
   /** The owner's token accounts as read with the pool snapshot (`null` when absent). */
   existing: {base: ChainAccount | null; quote: ChainAccount | null};
   spend: {base: bigint; quote: bigint};
@@ -141,7 +141,7 @@ export function walletTokens(p: {
       // An account that is closed again at the end returns its rent to the owner, so the owner funds it.
       before.push(createAssociatedTokenAccountIdempotent({payer: temporary ? p.owner : p.payer, owner: p.owner, mint: token.mint, tokenProgram: token.program}));
       // A temporary account's rent comes back in the same transaction: it is not a cost of the plan.
-      if (!temporary) rentLamports += p.pool.rentForBytes(TOKEN_ACCOUNT_BYTES);
+      if (!temporary) rentLamports += p.pool.rentForBytes(token.accountBytes ?? TOKEN_ACCOUNT_BYTES);
     }
     const balance = tokenBalance(existing);
     if (spend > balance) {
