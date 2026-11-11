@@ -36,13 +36,19 @@ test('Anchor Adaptive pool: the anchor is found from the pool alone and quotes e
   assert.deepEqual([anchor.keys[5], anchor.keys[6]].map(k => k.toBase58()).sort(), [snapshot.base.mint, snapshot.quote.mint].map(k => k.toBase58()).sort());
   assert.ok(anchor.accounts[1].owner.equals(ANCHOR_VENUES['raydium-cpmm'].program));
   assert.equal(snapshot.context.anchor.length, 8); assert.ok(poolPrice(snapshot) > 0);
+  const fees: number[] = [];
   for (const sell of ['base', 'quote'] as const) {
     const recorded = fixture.swaps[sell];
     const quote = await magpi.quote({pool, user: owner, sell, amountInAtoms: BigInt(recorded.amountInAtoms)});
     assert.equal(quote.amountOutAtoms.toString(), recorded.receivedAtoms, `sell ${sell}`);
     assert.ok(quote.anchor); assert.equal(quote.anchor.fallback, quote.anchor.targetShortfallAtoms > 0n, 'a fill below the anchor target is a fallback fill');
     assert.ok(quote.feeMint.equals(quote.sellMint)); assert.equal(quote.feeAtoms, quote.lpFeeAtoms + quote.protocolFeeAtoms);
+    // A plan never carries a fee of 1% or more without saying so.
+    const plan = await magpi.plan.swap({pool, user: owner, sell, amountInAtoms: BigInt(recorded.amountInAtoms)});
+    assert.equal(plan.warnings.some(w => /^The fee is \d+\.\d\d% of the input/.test(w)), quote.effectiveFeeBps >= 100, `fee warning, sell ${sell} at ${quote.effectiveFeeBps} bps`);
+    fees.push(quote.effectiveFeeBps);
   }
+  assert.ok(fees.some(bps => bps >= 100), 'the recorded pool has a direction where the fee makes up the gap to the anchor');
   // Selling wrapped SOL the wallet does not hold wraps exactly the shortfall in the same transaction.
   const plan = await magpi.plan.swap({pool, user: owner, sell: 'base', amountInAtoms: BigInt(fixture.swaps.base.amountInAtoms)});
   assert.equal(plan.transactions.length, 1); assert.equal(names(plan.transactions[0].instructions).at(-1), 'swap');

@@ -178,6 +178,8 @@ export async function planSwap(connection: Reader, input: SwapInput): Promise<Pl
   const warnings = [...wallet.warnings];
   if (quote.residualAtoms > 0n) warnings.push(`${quote.residualAtoms} atoms of the offer cannot be used at a bin boundary and stay in the wallet; the swap submits ${quote.amountInAtoms}.`);
   if (quote.anchor?.fallback) warnings.push(`This fill does not match the anchor: it is priced by the pool's own bins (${quote.anchor.targetShortfallAtoms} atoms below the anchor target).`);
+  // A fee this large is never a typo-sized detail: say it, and why it happens.
+  if (quote.effectiveFeeBps >= 100) warnings.push(`The fee is ${(quote.effectiveFeeBps / 100).toFixed(2)}% of the input.${quote.anchor && !quote.anchor.fallback ? " On an Anchor Adaptive pool the fee rises until the fill matches what the anchor pays: the pool's own bins are priced better than the anchor right now, and the difference goes to the pool." : ''}`);
   return buildPlan({
     ...input, action: 'swap', payer, slot: pool.slot, groups: [[...wallet.before, instruction, ...wallet.after]],
     rent: {paidLamports: wallet.rentLamports, pageLamports: 0n, refundedLamports: wallet.refundLamports, newPages: []}, preview: quote, warnings,

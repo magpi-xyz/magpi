@@ -38,6 +38,8 @@ Quotes and builds from one snapshot. Creates the trader's token accounts if miss
 
 At a bin boundary a few atoms of an exact input cannot be used. The quote reports them as `residualAtoms`; the swap submits `amountInAtoms` and the residual stays in the wallet.
 
+On an Anchor Adaptive pool the fee is not fixed: when the pool's own bins are priced better than the anchor, the fee rises until the fill matches what the anchor pays. Read `effectiveFeeBps` on the quote; a plan whose fee is 1% of the input or more says so in `warnings`.
+
 ## createPool
 
 ```ts
