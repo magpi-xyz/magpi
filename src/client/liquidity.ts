@@ -502,6 +502,11 @@ export async function planSettlePositionFees(connection: Reader, input: SettleFe
   const {pool, position} = await loadPosition(connection, input, {extra: state => walletKeys(state, input.owner)});
   if (!position) throw new Error(`Position ${input.positionId} does not exist in this pool`);
   if (compound && position.bins.length === 0) throw new Error('The position holds no bins to compound into');
+  // Settling nothing still costs a transaction fee: say so (a fee can still accrue before it lands).
+  const fees = valueOf(pool, position).fees;
+  const claimable = claim === 'base' ? fees.baseAtoms : claim === 'quote' ? fees.quoteAtoms : fees.baseAtoms + fees.quoteAtoms;
+  const nothing = (compound ? fees.baseAtoms + fees.quoteAtoms : claimable) === 0n
+    ? [`The position has earned no fee${claim === 'base' || claim === 'quote' ? ` in its ${claim} token` : ''} at this snapshot: sending this pays a transaction fee and settles nothing.`] : [];
   const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: 0n, quote: 0n}, unwrapSol: input.unwrapSol, ...(claim === 'base' || claim === 'quote' ? {only: claim} : {})});
   const core = planning('Settling fees', () => planSettleFees({
     owner: input.owner, payer, market: pool.context.market, positionId: input.positionId, position: position.account, base: wallet.base, quote: wallet.quote,
@@ -514,8 +519,8 @@ export async function planSettlePositionFees(connection: Reader, input: SettleFe
   return buildPlan({
     ...input, action: 'settleFees', payer, slot: pool.slot, groups: [[...before, ...core.instructions, ...after]],
     rent: rentSummary(core.rent, core.compound?.pages, claim ? wallet : undefined),
-    preview: {positionId: input.positionId, position: position.address, range: describeBins(pool, position.bins), feesBefore: valueOf(pool, position).fees, order: core.order},
-    warnings: claim ? wallet.warnings : [],
+    preview: {positionId: input.positionId, position: position.address, range: describeBins(pool, position.bins), feesBefore: fees, order: core.order},
+    warnings: [...(claim ? wallet.warnings : []), ...nothing],
   });
 }
 

@@ -122,6 +122,7 @@ test('deposit, withdraw, fees and exit plan against the held bins without new st
   assert.ok(everything.warnings.some(w => /Use exit/.test(w)));
   const claim = await magpi.plan.settleFees(target);
   assert.deepEqual(names(claim.transactions[0].instructions), ['claim_swap_fee']); assert.deepEqual(claim.preview.order, ['claim_swap_fee']);
+  assert.ok(claim.warnings.some(w => /earned no fee/.test(w)), 'a claim that settles nothing says so');
   // The claim carries the page of the held bins, which the program needs to settle them.
   assert.ok(claim.transactions[0].instructions[0].keys.some(k => k.pubkey.equals(pageAddress(pool, PAGE)) && k.isWritable));
   const both = await magpi.plan.settleFees({...target, compound: true});
