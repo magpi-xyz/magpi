@@ -53,6 +53,10 @@ change, listed in the changelog; from 1.0, only a major version can.
 ## What callers can rely on
 
 - Inputs are objects, so new options never shift existing arguments.
+- An option the SDK does not know is refused with a `TypeError` that names
+  it (and the option probably meant), never ignored. An option added in a
+  later release is therefore refused by older versions rather than silently
+  dropped.
 - Amounts are `bigint` token atoms; prices are human units, quote per base,
   unless `inverse` is set.
 - Branch on codes (`error.code`, `warning.code`), never on message text.

@@ -12,6 +12,7 @@ import type {Pool, PoolState} from './pool.js';
 import {binFromPrice, type PriceInput} from './price.js';
 import {warning, type PlanWarning} from './plan.js';
 import {WRAPPED_SOL_MINT, associatedTokenAddress, createAssociatedTokenAccountIdempotent, tokenBalance, unwrapSol, wrapSol, TOKEN_ACCOUNT_BYTES} from './tokens.js';
+import {checkOptions} from './options.js';
 
 /** Which bins a position covers. Bin ranges are inclusive. */
 export type RangeInput =
@@ -29,6 +30,11 @@ export const MAX_POSITION_BINS = 2048;
 
 /** Resolve a range to ascending bin ids. Price ranges need the pool's token decimals. */
 export function resolveRange(range: RangeInput, state: Pick<PoolState, 'active' | 'step'>, tokens?: Pick<Pool, 'base' | 'quote'>): number[] {
+  if (range === null || typeof range !== 'object') throw new TypeError('range must be an object: {bins}, {lowerBin, upperBin}, {below, above, centre?} or {lowerPrice, upperPrice, inverse?}');
+  const form = 'bins' in range ? ['bins'] : 'lowerBin' in range || 'upperBin' in range ? ['lowerBin', 'upperBin']
+    : 'below' in range || 'above' in range ? ['below', 'above', 'centre'] : 'lowerPrice' in range || 'upperPrice' in range ? ['lowerPrice', 'upperPrice', 'inverse'] : null;
+  if (!form) throw new TypeError('range must be {bins}, {lowerBin, upperBin}, {below, above, centre?} or {lowerPrice, upperPrice, inverse?}');
+  checkOptions(range, form, 'range');
   let bins: number[];
   if ('bins' in range) bins = [...range.bins];
   else if ('lowerBin' in range) bins = span(range.lowerBin, range.upperBin);

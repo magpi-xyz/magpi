@@ -21,6 +21,7 @@ import {preparePlan, simulatePlan, type Plan, type SimulationResult} from './pla
 import {findPools, loadPool, type LoadPoolOptions, type Pool, type PoolState} from './pool.js';
 import {findPositions, loadPosition, type LoadPositionOptions, type Position, type PositionState} from './position.js';
 import {planSwap, quoteSwap, type SwapInput, type SwapQuote} from './trade.js';
+import {checkOptions, keysOf} from './options.js';
 
 /** Where a position lives: its pool, its owner and the owner's id for it. */
 export type PositionKey = {pool: PublicKey; owner: PublicKey; positionId: bigint};
@@ -51,6 +52,11 @@ export type Planners = {
   syncActiveBin(input: SyncInput): Promise<Plan<SyncPreview>>;
 };
 
+const POSITION_KEY = keysOf<PositionKey>()(['pool', 'owner', 'positionId']);
+const PREPARE_OPTIONS = keysOf<PrepareOptions>()(['microLamports']);
+const POOL_OPTIONS = keysOf<LoadPoolOptions>()(['pages', 'extra', 'anchor']);
+const POSITION_OPTIONS = keysOf<LoadPositionOptions>()(['pages', 'extra']);
+
 /** The client: reads chain state at one slot and plans flows as unsigned transactions. It never holds a key, signs or sends. */
 export class Magpi {
   /** The connection every read and simulation uses. */
@@ -59,13 +65,23 @@ export class Magpi {
   constructor(connection: Connection) { this.connection = connection; }
 
   /** A pool as it stood at one slot: state, tokens, pages, anchor, quote context. */
-  pool(address: PublicKey, options?: LoadPoolOptions): Promise<Pool> { return loadPool(this.connection, address, options); }
+  async pool(address: PublicKey, options?: LoadPoolOptions): Promise<Pool> {
+    if (options !== undefined) checkOptions(options, POOL_OPTIONS, 'pool');
+    return loadPool(this.connection, address, options);
+  }
   /** A pool and one of its positions at one slot. */
-  position(key: PositionKey, options?: LoadPositionOptions): Promise<PositionSnapshot> { return loadPosition(this.connection, key, options); }
+  async position(key: PositionKey, options?: LoadPositionOptions): Promise<PositionSnapshot> {
+    checkOptions(key, POSITION_KEY, 'position');
+    if (options !== undefined) checkOptions(options, POSITION_OPTIONS, 'position options');
+    return loadPosition(this.connection, key, options);
+  }
   /** Every pool of a pair, mints in either order. Uses `getProgramAccounts`, which some RPC providers restrict. */
-  findPools(mintA: PublicKey, mintB: PublicKey): Promise<PoolListing[]> { return findPools(this.connection, mintA, mintB); }
+  async findPools(mintA: PublicKey, mintB: PublicKey): Promise<PoolListing[]> { return findPools(this.connection, mintA, mintB); }
   /** Every position of an owner, optionally in one pool. Uses `getProgramAccounts`. */
-  findPositions(query: {owner: PublicKey; pool?: PublicKey}): Promise<PositionListing[]> { return findPositions(this.connection, query); }
+  async findPositions(query: {owner: PublicKey; pool?: PublicKey}): Promise<PositionListing[]> {
+    checkOptions(query, ['owner', 'pool'], 'findPositions');
+    return findPositions(this.connection, query);
+  }
   /** Quote a swap without building it. */
   async quote(input: SwapInput): Promise<SwapQuote> { return (await quoteSwap(this.connection, input)).quote; }
 
@@ -83,7 +99,10 @@ export class Magpi {
   };
 
   /** Simulate a plan's first transaction against current state. No signature needed. */
-  simulate(plan: Plan<unknown>): Promise<SimulationResult> { return simulatePlan(this.connection, plan); }
+  async simulate(plan: Plan<unknown>): Promise<SimulationResult> { return simulatePlan(this.connection, plan); }
   /** Simulate, then rebuild with a fresh blockhash and a compute limit sized from the simulation. Throws `MagpiSimulationError` with a diagnosis if it would fail. */
-  prepare<T>(plan: Plan<T>, options?: PrepareOptions): Promise<PreparedPlan<T>> { return preparePlan(this.connection, plan, options); }
+  async prepare<T>(plan: Plan<T>, options?: PrepareOptions): Promise<PreparedPlan<T>> {
+    if (options !== undefined) checkOptions(options, PREPARE_OPTIONS, 'prepare');
+    return preparePlan(this.connection, plan, options);
+  }
 }

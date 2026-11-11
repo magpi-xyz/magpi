@@ -10,6 +10,9 @@
 import type {ShapeInput} from '../client/intent.js';
 import {binFromPrice, type PriceInput} from '../client/price.js';
 import type {Strategy} from './strategy.js';
+import {checkOptions, keysOf} from '../client/options.js';
+
+const CONFIG = keysOf<RecentreOnDriftConfig>()(['maxDriftBins', 'width', 'reference', 'shape', 'compoundFees']);
 
 /** Settings for `recentreOnDrift`. */
 export type RecentreOnDriftConfig = {
@@ -35,6 +38,9 @@ export const recentreOnDrift: Strategy<RecentreOnDriftConfig> = {
   name: 'recentre-on-drift',
   describe: config => `Re-centres the position on the pool's active bin with one token-free move when the active bin is more than ${config.maxDriftBins} bins from the middle of the position's range.`,
   async decide({magpi, target, pool, summary}, config) {
+    checkOptions(config, CONFIG, 'recentreOnDrift config');
+    if (config.width !== undefined) checkOptions(config.width, ['below', 'above'], 'recentreOnDrift width');
+    if (config.reference !== undefined) checkOptions(config.reference, ['price', 'inverse', 'maxDeviationBins'], 'recentreOnDrift reference');
     if (!Number.isInteger(config.maxDriftBins) || config.maxDriftBins < 0) throw new Error('maxDriftBins must be a whole number of bins');
     if (!summary?.range) return {action: 'hold', reason: 'The position holds no liquidity.'};
     const {lowerBin, upperBin, activeBin} = summary.range;

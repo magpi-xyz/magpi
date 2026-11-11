@@ -30,6 +30,7 @@ import {contextForPages, loadPool, type Pool, type PoolState} from './pool.js';
 import {isAbsentAccount, loadPosition, type Position} from './position.js';
 import {binFromPrice, binPrice, type PriceInput} from './price.js';
 import {MagpiPlanError, planning} from './errors.js';
+import {checkOptions, keysOf} from './options.js';
 
 const U64_MAX = (1n << 64n) - 1n;
 
@@ -127,6 +128,20 @@ const depositSpend = (core: {preview: {walletBaseDelta: bigint; walletQuoteDelta
 /** Token decimals are needed before bins can be chosen from prices: one extra read, only for price ranges. */
 const tokensFor = async (connection: Reader, pool: PublicKey, range: RangeInput | undefined) => (isPriceRange(range) ? loadPool(connection, pool, {pages: 'none'}) : null);
 
+
+// The options each flow knows; anything else is refused (./options.ts).
+const OPEN_OPTIONS = keysOf<OpenPositionInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'range', 'shape', 'maxBaseAtoms', 'maxQuoteAtoms', 'slippageBins', 'wrapSol', 'unwrapSol', 'allowEmptyPages']);
+const DEPOSIT_OPTIONS = keysOf<DepositInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'range', 'shape', 'maxBaseAtoms', 'maxQuoteAtoms', 'slippageBins', 'wrapSol', 'unwrapSol', 'allowEmptyPages']);
+const RECENTRE_OPTIONS = keysOf<RecentreInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'centre', 'range', 'shape', 'syncPoolPrice', 'compoundFees', 'slippageBins', 'allowEmptyPages']);
+const WITHDRAW_OPTIONS = keysOf<WithdrawInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'bins', 'percent', 'principalCredit', 'minBaseAtoms', 'minQuoteAtoms', 'unwrapSol']);
+const SETTLE_OPTIONS = keysOf<SettleFeesInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'claim', 'compound', 'slippageBins', 'unwrapSol']);
+const EXIT_OPTIONS = keysOf<ExitInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'minBaseAtoms', 'minQuoteAtoms', 'unwrapSol']);
+/** A re-range centre: a bin, or a price. */
+function checkCentre(centre: unknown): void {
+  if (centre === undefined) return;
+  checkOptions(centre, centre !== null && typeof centre === 'object' && 'bin' in centre ? ['bin'] : ['price', 'inverse'], 'plan.recentre centre');
+}
+
 // ------------------------------------------------------------------ open
 
 /** What `plan.openPosition` takes: the pool, the owner, a range, a shape and the most of each token to deposit. */
@@ -184,6 +199,7 @@ function depositPreview(pool: Pool, owner: PublicKey, positionId: bigint, core: 
  * fills, then the deposit.
  */
 export async function planOpenPosition(connection: Reader, input: OpenPositionInput): Promise<Plan<OpenPositionPreview>> {
+  checkOptions(input, OPEN_OPTIONS, 'plan.openPosition');
   const payer = input.payer ?? input.owner;
   const tokens = await tokensFor(connection, input.pool, input.range);
   const candidates = input.positionId === undefined ? Array.from({length: 8}, (_, i) => BigInt(i)) : [input.positionId];
@@ -233,6 +249,7 @@ export type DepositInput = LiquidityCommon & {
 
 /** Add liquidity to an existing position in one transaction, growing storage only for bins it does not hold yet. */
 export async function planDeposit(connection: Reader, input: DepositInput): Promise<Plan<DepositPreview>> {
+  checkOptions(input, DEPOSIT_OPTIONS, 'plan.deposit');
   const payer = input.payer ?? input.owner;
   const tokens = await tokensFor(connection, input.pool, input.range);
   const binsOf = (state: PoolState, held: number[]) => (input.range ? resolveRange(input.range, state, tokens ?? undefined) : held);
@@ -314,6 +331,7 @@ export type RecentrePreview = {
  * to exactly the new range in the same transaction.
  */
 export async function planRecentrePosition(connection: Reader, input: RecentreInput): Promise<Plan<RecentrePreview>> {
+  checkOptions(input, RECENTRE_OPTIONS, 'plan.recentre'); checkCentre(input.centre);
   const payer = input.payer ?? input.owner;
   const needTokens = isPriceRange(input.range) || (input.centre !== undefined && 'price' in input.centre);
   const tokens = needTokens ? await loadPool(connection, input.pool, {pages: 'none'}) : null;
@@ -439,6 +457,7 @@ export function valueOf(pool: Pool, position: Position): PositionValue {
  * fees and reclaim the whole position rent, use `planExitPosition`.
  */
 export async function planWithdraw(connection: Reader, input: WithdrawInput): Promise<Plan<WithdrawPreview>> {
+  checkOptions(input, WITHDRAW_OPTIONS, 'plan.withdraw');
   const payer = input.payer ?? input.owner;
   const percent = input.percent ?? 100;
   const ppm = Math.round(percent * 10_000);
@@ -507,6 +526,7 @@ export type SettleFeesPreview = {
 
 /** Reinvest and/or claim a position's earned swap fees in one transaction. */
 export async function planSettlePositionFees(connection: Reader, input: SettleFeesInput): Promise<Plan<SettleFeesPreview>> {
+  checkOptions(input, SETTLE_OPTIONS, 'plan.settleFees');
   const payer = input.payer ?? input.owner;
   const claim = input.claim ?? true, compound = input.compound ?? false;
   if (!claim && !compound) throw new Error('Nothing to do: set claim and/or compound');
@@ -564,6 +584,7 @@ export type ExitPreview = {
  * transactions, in order.
  */
 export async function planExitPosition(connection: Reader, input: ExitInput): Promise<Plan<ExitPreview>> {
+  checkOptions(input, EXIT_OPTIONS, 'plan.exit');
   const payer = input.payer ?? input.owner;
   const {pool, position} = await loadPosition(connection, input, {extra: state => walletKeys(state, input.owner)});
   if (!position) throw new Error(`Position ${input.positionId} does not exist in this pool`);

@@ -28,6 +28,7 @@ This file is for an AI agent that drives Magpi through this SDK, or that changes
 
 ## Rules that hold everywhere
 
+- **Options are checked.** A misspelled or unknown option is refused with a `TypeError` naming the option meant; fix the name rather than dropping it.
 - **Amounts are atoms, as `bigint`.** Convert with `toAtoms` and `fromAtoms`. Never pass a JavaScript number for an amount.
 - **Prices are quote per base in the pool's own order.** Check `pool.base.mint` and `pool.quote.mint`; pass `inverse: true` when the person thinks in the other direction.
 - **Never reuse a snapshot across actions.** Plan from fresh state each time, and sign promptly. What protects a stale plan differs by flow: a swap lands only within `slippageBps`; a deposit or move lands only if the active bin is within `slippageBins` of the one planned against; a withdraw, exit or claim has no price guard beyond the minimum amounts you set, and pays whatever the position is worth when it lands. Sending the same plan twice is never safe.

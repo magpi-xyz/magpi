@@ -17,6 +17,7 @@ import {buildPlan, warning, type BuildOptions, type Plan} from './plan.js';
 import {loadPool, type Pool} from './pool.js';
 import {binFromPrice, binPrice, type PriceInput} from './price.js';
 import {associatedTokenAddress, mintDecimals, vaultAccountBytes, walletAccountBytes} from './tokens.js';
+import {checkOptions, keysOf} from './options.js';
 
 const U64_MAX = (1n << 64n) - 1n;
 
@@ -61,6 +62,10 @@ export type CreatePoolInput = {
   maxRentLamports?: bigint;
 } & BuildOptions;
 
+const CREATE_OPTIONS = keysOf<CreatePoolInput>()(['creator', 'mintA', 'mintB', 'binStepBps', 'minFeeRatePpb', 'feePolicy', 'initialPrice', 'initialActiveBinId', 'anchor', 'deposit', 'maxRentLamports', 'microLamports', 'recentBlockhash', 'computeUnitLimit']);
+const CREATE_DEPOSIT_OPTIONS = keysOf<NonNullable<CreatePoolInput['deposit']>>()(['positionId', 'range', 'shape', 'maxBaseAtoms', 'maxQuoteAtoms', 'wrapSol', 'unwrapSol']);
+const SYNC_OPTIONS = keysOf<SyncInput>()(['pool', 'payer', 'target', 'microLamports', 'recentBlockhash', 'computeUnitLimit']);
+
 /** What `plan.createPool` previews: the new pool, its starting price and, with a deposit, the first position. */
 export type CreatePoolPreview = {
   /** The new pool's address. */
@@ -84,6 +89,10 @@ export type CreatePoolPreview = {
  * badges, the anchor), and what it finds is returned as warnings.
  */
 export async function planCreatePool(connection: Connection, input: CreatePoolInput): Promise<Plan<CreatePoolPreview>> {
+  checkOptions(input, CREATE_OPTIONS, 'plan.createPool');
+  if (input.initialPrice !== undefined) checkOptions(input.initialPrice, keysOf<NonNullable<CreatePoolInput['initialPrice']>>()(['of', 'price']), 'plan.createPool initialPrice');
+  if (input.anchor !== undefined) checkOptions(input.anchor, keysOf<NonNullable<CreatePoolInput['anchor']>>()(['accounts', 'revision', 'admissionProof']), 'plan.createPool anchor');
+  if (input.deposit !== undefined) checkOptions(input.deposit, CREATE_DEPOSIT_OPTIONS, 'plan.createPool deposit');
   const [baseMint, quoteMint] = canonicalPair(input.mintA, input.mintB);
   if (baseMint.equals(quoteMint)) throw new Error('A pool needs two different mints');
   const {slot, accounts: [baseAccount, quoteAccount, rentAccount]} = await readAccounts(connection, [baseMint, quoteMint, SYSVAR_RENT_PUBKEY]);
@@ -183,6 +192,8 @@ export type SyncPreview = {activeBinBefore: number; activeBinAfter: number; pric
  * range and moves the price in one instruction.
  */
 export async function planSyncActiveBin(connection: Connection, input: SyncInput): Promise<Plan<SyncPreview>> {
+  checkOptions(input, SYNC_OPTIONS, 'plan.syncActiveBin');
+  checkOptions(input.target, input.target !== null && typeof input.target === 'object' && 'bin' in input.target ? ['bin'] : ['price', 'inverse'], 'plan.syncActiveBin target');
   const head = 'price' in input.target ? await loadPool(connection, input.pool, {pages: 'none'}) : null;
   const targetOf = (state: Pool['state']) => ('bin' in input.target ? input.target.bin : binFromPrice({base: head!.base, quote: head!.quote, state}, input.target.price, 'nearest', {inverse: input.target.inverse}));
   const pool = await loadPool(connection, input.pool, {

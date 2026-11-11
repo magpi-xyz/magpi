@@ -14,6 +14,7 @@ import {buildPlan, warning, type BuildOptions, type Plan} from './plan.js';
 import {pageOfBin, swapPages, type FundedPages} from './directory.js';
 import {loadPool, type LoadPoolOptions, type Pool, type PoolState} from './pool.js';
 import {MagpiPlanError, planning} from './errors.js';
+import {checkOptions, keysOf} from './options.js';
 
 /** What a swap or a quote takes: the pool, the trader, the token sold and the amount. */
 export type SwapInput = {
@@ -75,6 +76,8 @@ export type SwapQuote = {
     targetShortfallAtoms: bigint;
   };
 };
+
+const SWAP_OPTIONS = keysOf<SwapInput>()(['pool', 'user', 'payer', 'sell', 'amountInAtoms', 'slippageBps', 'minAmountOutAtoms', 'wrapSol', 'unwrapSol', 'hookAccounts', 'microLamports', 'recentBlockhash', 'computeUnitLimit']);
 
 function sellsBase(pool: Pool, sell: SwapInput['sell']): boolean {
   if (sell === 'base') return true;
@@ -157,6 +160,7 @@ async function snapshotAndQuote(connection: Reader, input: SwapInput, extra?: Lo
 
 /** Quote a swap from one coherent snapshot. Returns the snapshot so a swap can be built from the same state. */
 export async function quoteSwap(connection: Reader, input: SwapInput): Promise<{quote: SwapQuote; pool: Pool}> {
+  checkOptions(input, SWAP_OPTIONS, 'quote');
   const {pool, quoted: {context: _context, ...quote}} = await snapshotAndQuote(connection, input);
   return {quote, pool};
 }
@@ -166,6 +170,7 @@ export async function quoteSwap(connection: Reader, input: SwapInput): Promise<{
  * trader's token accounts created and SOL wrapped in the same transaction.
  */
 export async function planSwap(connection: Reader, input: SwapInput): Promise<Plan<SwapQuote>> {
+  checkOptions(input, SWAP_OPTIONS, 'plan.swap');
   const payer = input.payer ?? input.user;
   const {pool, quoted: {context, ...quote}} = await snapshotAndQuote(connection, input,
     state => { const keys = walletTokenAddresses({base: {mint: state.baseMint, program: state.baseProgram}, quote: {mint: state.quoteMint, program: state.quoteProgram}}, input.user); return [keys.base, keys.quote]; });
