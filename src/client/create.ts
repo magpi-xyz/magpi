@@ -167,6 +167,9 @@ export type SyncInput = {
   target: {bin: number} | {price: PriceInput; inverse?: boolean};
 } & BuildOptions;
 
+/** What `plan.syncActiveBin` previews: the active bin and price before and after. */
+export type SyncPreview = {activeBinBefore: number; activeBinAfter: number; priceBefore: number; priceAfter: number};
+
 /**
  * Move a pool's active bin without a trade. It succeeds only when no liquidity
  * that a swap in that direction would fill sits on the path, so it cannot move
@@ -174,8 +177,6 @@ export type SyncInput = {
  * uses `planRecentrePosition` with `syncPoolPrice` instead, which lifts the
  * range and moves the price in one instruction.
  */
-export type SyncPreview = {activeBinBefore: number; activeBinAfter: number; priceBefore: number; priceAfter: number};
-
 export async function planSyncActiveBin(connection: Connection, input: SyncInput): Promise<Plan<SyncPreview>> {
   const head = 'price' in input.target ? await loadPool(connection, input.pool, {pages: 'none'}) : null;
   const targetOf = (state: Pool['state']) => ('bin' in input.target ? input.target.bin : binFromPrice({base: head!.base, quote: head!.quote, state}, input.target.price, 'nearest', {inverse: input.target.inverse}));
