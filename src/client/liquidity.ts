@@ -28,7 +28,7 @@ import {requireTokenContext, resolveRange, targetsFor, walletTokenAddresses, wal
 import {buildPlan, warning, type BuildOptions, type Plan, type PlanWarning, type RentSummary} from './plan.js';
 import {contextForPages, loadPool, type Pool, type PoolState} from './pool.js';
 import {isAbsentAccount, loadPosition, type Position} from './position.js';
-import {binFromPrice, binPrice} from './price.js';
+import {binFromPrice, binPrice, type PriceInput} from './price.js';
 import {MagpiPlanError, planning} from './errors.js';
 
 const U64_MAX = (1n << 64n) - 1n;
@@ -268,7 +268,7 @@ export async function planDeposit(connection: Reader, input: DepositInput): Prom
 export type RecentreInput = LiquidityCommon & {
   positionId: bigint;
   /** Where the range is centred. Default: the pool's active bin. */
-  centre?: {bin: number} | {price: number | string; inverse?: boolean};
+  centre?: {bin: number} | {price: PriceInput; inverse?: boolean};
   /** The new bins. `below`/`above` are counted from the centre. Default: as many bins as the position holds now, split evenly around the centre. */
   range?: RangeInput;
   /** Default `spot`. */

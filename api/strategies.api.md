@@ -24,7 +24,7 @@ export type RecentreOnDriftConfig = {
         above: number;
     };
     reference?: {
-        price: number | string;
+        price: PriceInput;
         inverse?: boolean;
         maxDeviationBins: number;
     };

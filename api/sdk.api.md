@@ -728,7 +728,7 @@ export type RecentreInput = LiquidityCommon & {
     centre?: {
         bin: number;
     } | {
-        price: number | string;
+        price: PriceInput;
         inverse?: boolean;
     };
     range?: RangeInput;
@@ -750,7 +750,7 @@ type RecentreOnDriftConfig = {
         above: number;
     };
     reference?: {
-        price: number | string;
+        price: PriceInput;
         inverse?: boolean;
         maxDeviationBins: number;
     };

@@ -35,3 +35,12 @@ test('a contributed shape plugs into every flow that places liquidity, by object
   await assert.rejects(magpi.plan.openPosition({pool, owner: OWNER, range: {below: 2, above: 2}, shape: partial, maxBaseAtoms: 1n, maxQuoteAtoms: 1n}), /exactly one weight per bin/);
   await assert.rejects(magpi.plan.recentre({...target, shape: 'zigzag' as never}), /Unknown shape zigzag/);
 });
+
+test('a re-range centre can be given as an exact price ratio, like every other price input', async () => {
+  const {chain, pool} = poolWithPosition();
+  const magpi = new Magpi(chain.connection), target = {pool, owner: OWNER, positionId: POSITION_ID};
+  const snapshot = await magpi.pool(pool);
+  const {binPriceRatio} = await import('../src/index.js');
+  const exact = await magpi.plan.recentre({...target, centre: {price: binPriceRatio(snapshot, ACTIVE + 3)}, range: {below: 1, above: 1}});
+  assert.deepEqual([exact.preview.to!.lowerBin, exact.preview.to!.upperBin], [ACTIVE + 2, ACTIVE + 4]);
+});

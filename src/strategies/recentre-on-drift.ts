@@ -8,7 +8,7 @@
  * the caller's to choose.
  */
 import type {ShapeInput} from '../client/intent.js';
-import {binFromPrice} from '../client/price.js';
+import {binFromPrice, type PriceInput} from '../client/price.js';
 import type {Strategy} from './strategy.js';
 
 /** Settings for `recentreOnDrift`. */
@@ -23,7 +23,7 @@ export type RecentreOnDriftConfig = {
    * the active bin sits in empty bins and anyone can move it without a trade; without this check
    * the strategy would re-lay the position around whatever price it finds. Strongly recommended.
    */
-  reference?: {price: number | string; inverse?: boolean; maxDeviationBins: number};
+  reference?: {price: PriceInput; inverse?: boolean; maxDeviationBins: number};
   /** Shape of the re-laid range. Default `spot`. */
   shape?: ShapeInput;
   /** Reinvest earned fees in the same move. Default false. */
