@@ -371,6 +371,9 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
     warnings: [
       ...storageWarnings(rent, core.sizingNote),
       ...(binsAfter.length < targets.length ? [`Only ${binsAfter.length} of the ${targets.length} requested bins receive liquidity: the position holds nothing to place on the other side of the price (bins above the active bin take base, bins below take quote). Without a range, the next move keeps ${binsAfter.length} bins.`] : []),
+      ...(sync ? [`This also moves the pool's price: its active bin goes from ${pool.state.active} to ${centre}. Every quote in the pool is re-priced.`] : []),
+      ...(input.centre === undefined && position.bins.length > 0 && (pool.state.active < Math.min(...position.bins) || pool.state.active > Math.max(...position.bins))
+        ? ["The pool's active bin is outside this position's range, and an active bin that sits in empty bins can be moved by anyone without a trade. Check the pool's price against the market before signing, or pass `centre`."] : []),
       ...(parked ? ['Part of the position could not be placed in the new range and stays in the position as principal credit. The next recentre places it again; withdraw or exit pays it out.'] : []),
     ],
   });

@@ -26,7 +26,7 @@ Also applied to every exported file:
 
 ### Known disclosures (accepted or awaiting the owner)
 
-1. **Pricing math ships compiled.** The WASM binding contains the fee and pricing code and the relative names of its Rust source files. It reveals nothing the deployed program binary does not. Open question for launch: ship the binary only (current), or also open the Rust crates.
+1. **Pricing math ships compiled, with names.** The WASM binding contains the fee and pricing code, about 190 Rust symbol names (crate, module and function names such as `magpi_sources::launch_provenance::admit`) and the relative paths of its Rust source files. The boundary scan skips the binary. It holds no source, and the deployed program binary is public, but the names are more than that binary shows. To remove them, strip the name and debug sections in the upstream WASM build and re-pin. Open question for launch: ship the binary only (current), or also open the Rust crates.
 2. **Fee defaults and presets** (`ANCHOR_ADAPTIVE_DEFAULTS`, `regimeAdaptivePreset`) are exported. They are the canonical creation tiers an integrator needs and are visible on chain in any pool that uses them. Confirm before launch; to drop them, turn `market.ts` into a `pick` with those symbols in `drop`.
 3. **Test fixtures** in `tests/fixtures` are recordings of two live pools and a test wallet's public accounts. All of it is public chain data, but it does name our test pools and wallet. Re-record against other pools before launch if that matters.
 4. **`core/UPSTREAM.json`** records the upstream commit id and file hashes (no file names from the private repository).

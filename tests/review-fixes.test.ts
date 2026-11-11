@@ -128,7 +128,10 @@ test('token accounts: a bare funded address is created like a missing one; a spo
   assert.equal(creates.length, 2);
   // The wrapped-SOL account is closed to the user at the end, so the user funds it; the sponsor funds only the account that stays.
   assert.deepEqual(creates.map(ix => ix.keys[0].pubkey.toBase58()), [user.toBase58(), sponsor.toBase58()]);
-  assert.equal(swap.rent.refundedLamports * 2n, swap.rent.paidLamports);
+  // Only the account that stays is rent; the temporary one comes back in the same transaction and is not counted.
+  assert.equal(swap.rent.refundedLamports, 0n); assert.ok(swap.rent.paidLamports > 0n);
+  const keptRent = (await new Magpi(recorded.connection).plan.swap({pool: new PublicKey(f.pool), user, payer: sponsor, sell: 'quote', amountInAtoms: 1_000_000n, unwrapSol: false})).rent.paidLamports;
+  assert.equal(keptRent, swap.rent.paidLamports * 2n);
   // Forcing the account to stay puts its rent on the sponsor and refunds nothing.
   const kept = await new Magpi(recorded.connection).plan.swap({pool: new PublicKey(f.pool), user, payer: sponsor, sell: 'quote', amountInAtoms: 1_000_000n, unwrapSol: false});
   assert.deepEqual(kept.transactions[0].instructions.filter(ix => ix.programId.equals(ASSOCIATED_TOKEN_PROGRAM)).map(ix => ix.keys[0].pubkey.toBase58()), [sponsor.toBase58(), sponsor.toBase58()]);

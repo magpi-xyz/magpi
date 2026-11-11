@@ -11,7 +11,7 @@ Every flow is a method on `magpi.plan`, takes one input object and returns a `Pl
 | `microLamports` | Priority fee per compute unit. `prepare` keeps it. | |
 | `tokenContext` | Token-2022 pools only (see README, "Current limits") | `swap` (it takes `hookAccounts`) |
 
-Token accounts are handled for you. A missing one is created in the same transaction. For a wrapped-SOL side, native SOL is wrapped by exactly what the flow takes beyond the account's balance (a deposit that lets the price move, `slippageBins` above 0, wraps up to its maximum instead). A wrapped-SOL account the plan had to create is closed again at the end, so its rent and any unused SOL come back as native SOL. `wrapSol: false` and `unwrapSol: true | false` override that.
+Token accounts are handled for you. A missing one is created in the same transaction. For a wrapped-SOL side, native SOL is wrapped by exactly what the flow takes beyond the account's balance (a deposit that lets the price move, `slippageBins` above 0, wraps up to its maximum instead). A new pool's first deposit also wraps up to its maximum. A wrapped-SOL account the plan had to create is closed again at the end, so its rent and any unused SOL come back as native SOL; the owner funds that temporary account even when a separate `payer` is given. `wrapSol: false` and `unwrapSol: true | false` override that.
 
 ## Choosing bins: `range`
 
@@ -84,7 +84,9 @@ One `move_liquidity`. No token leaves the pool. Principal credit the position ho
 
 A position that holds only one token can fill only one side of a range: bins above the price take base, bins below take quote. The plan warns when fewer bins are filled than asked for. Without `range`, the new range has as many bins as the position holds now, so give `range` to keep a width. Storage is resized to the new range in the same transaction, so narrowing refunds rent. `preview.to` is the bins that hold liquidity afterwards; `preview.requested` is the bins asked for (a side the position has nothing to place in stays empty). `preview.parked` is anything that could not be placed and stays in the position as principal credit.
 
-`syncPoolPrice: true` also moves the pool's active bin to the centre in the same instruction. See "Moving the price without a trade" in concepts.md.
+`syncPoolPrice: true` (with `centre`) also moves the pool's active bin to the centre in the same instruction, and the plan warns that the pool's price changes.
+
+When the position is out of range, the pool's active bin sits in empty bins, where anyone can move it without a trade. The plan warns in that case: check the price against the market, or give `centre` yourself. See "Moving the price without a trade" in concepts.md.
 
 ## withdraw
 
@@ -110,7 +112,7 @@ magpi.plan.settleFees({pool, owner, positionId, compound: true})    // reinvest,
 magpi.plan.exit({pool, owner, positionId, minBaseAtoms?, minQuoteAtoms?, unwrapSol?})
 ```
 
-Withdraws all liquidity and principal credit, claims every fee, closes the position and returns its rent. One transaction for most positions; one of several hundred bins is staged over several transactions, and the plan warns that they are not atomic together. `minBaseAtoms` and `minQuoteAtoms` are available for positions of up to 64 bins.
+Withdraws all liquidity and principal credit, claims every fee, closes the position and returns its rent. One transaction for most positions; one that does not fit a packet is staged over several transactions, and the plan warns that they are not atomic together. `minBaseAtoms` and `minQuoteAtoms` are available for positions of up to 64 bins.
 
 ## syncActiveBin
 

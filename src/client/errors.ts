@@ -9,7 +9,9 @@
 const EXPLANATIONS: Record<string, string> = {
   NoTarget: 'No requested bin can take any of the offered amounts at the current price. Bins above the active bin take base, bins below take quote; offer the token the range needs, or move the range.',
   NothingPlaced: 'No target accepted any amount at the live active bin. Re-plan the bins around the current active bin.',
-  Dust: 'An amount is too small for a bin: every bin a position holds must stay above the minimum position size. Use larger amounts or fewer bins.',
+  Dust: 'An amount is too small. For liquidity: every bin a position holds must stay above the minimum position size, so use larger amounts or fewer bins. For a swap: the amount sits a few atoms from a bin boundary, so change it slightly.',
+  Exhausted: 'The liquidity in reach runs out before the whole amount is filled. Use a smaller amount.',
+  CallerLimit: 'The result does not meet a minimum or maximum the caller set (for a swap, minAmountOutAtoms is above what the pool pays). Loosen the limit on purpose, or change the amount.',
   BelowEntryFloor: 'A new bin would hold less than the minimum position size. Raise the amount per bin or use fewer bins.',
   Remainder: 'A partial withdrawal would leave a bin below the minimum position size. Withdraw that bin entirely or leave more in it.',
   Slippage: 'A minimum or maximum the caller set was not met. Refresh and re-plan; widen the bound only on purpose.',

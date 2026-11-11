@@ -38,7 +38,8 @@ console.log(plan.warnings);  // read these before signing
 const ready = await magpi.prepare(plan, {microLamports: 5_000n});
 for (const {transaction} of ready.plan.transactions) {   // one entry unless plan.atomic is false
   transaction.sign([wallet]);
-  await connection.sendTransaction(transaction);
+  const signature = await connection.sendTransaction(transaction);
+  await connection.confirmTransaction(signature, 'confirmed');   // each must land before the next
 }
 
 // Later: where is it, what is it worth?
@@ -113,7 +114,7 @@ tools/            checks and the fixture recorder
 
 ## Try it without risk
 
-Everything in `examples/` is read-only: it plans and simulates, and never signs.
+Everything in `examples/` (in the repository, not the package) is read-only: it plans and simulates, and never signs.
 
 ```sh
 npm ci
@@ -143,7 +144,7 @@ Tests run offline. `tests/fixtures` holds real pools recorded with `tools/record
 - **Node.js only** (version 20.18 or later), ES modules. Browsers are not supported yet.
 - **Token-2022 pools:** the caller resolves the transfer context with `resolveTokenContext` from `@magpi/sdk/core` and passes it as `tokenContext` (swaps: `hookAccounts`). The SDK fails with that instruction instead of guessing.
 - **Anchor Adaptive pools:** an admitted anchor is found automatically from the pool. This is verified against mainnet for Raydium CPMM anchors; PumpSwap and Meteora DAMM v2 anchors follow their documented layouts and are covered by unit tests only. Admitting a pair's first anchor needs the anchor accounts and launch proofs from the caller.
-- **Very large exits** (several hundred bins) are staged over several transactions, in order, and the plan says so.
+- **Very large exits** that do not fit one packet are staged over several transactions, in order, and the plan says so. Send each one only after the one before has confirmed.
 - **Partial withdrawals** have no offline preview of the exact amounts paid; simulate to see them.
 
 ## Contributing

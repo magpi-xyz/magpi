@@ -12,7 +12,7 @@ import type {Reader} from './accounts.js';
 import {walletTokenAddresses, walletTokens} from './intent.js';
 import {buildPlan, type BuildOptions, type Plan} from './plan.js';
 import {pageOfBin, swapPages, type FundedPages} from './directory.js';
-import {loadPool, type Pool, type PoolState} from './pool.js';
+import {loadPool, type LoadPoolOptions, type Pool, type PoolState} from './pool.js';
 import {MagpiPlanError, planning} from './errors.js';
 
 export type SwapInput = {
@@ -103,7 +103,11 @@ function quoteFrom(pool: Pool, input: SwapInput): SwapQuote & {context: Snapshot
   // The swap needs only the pages it actually crosses: from the active bin to where it ends.
   // Every page carried costs 33 bytes and a write lock, and a pool can have many funded pages.
   const from = pageOfBin(Math.min(pool.state.active, quote.activeId)), to = pageOfBin(Math.max(pool.state.active, quote.activeId));
-  const crossed = pool.context.pages.filter(page => { const index = page.data.readInt16LE(40); return index >= from && index <= to; });
+  // One further page in the direction of travel is kept too: if liquidity near the end of the
+  // crossed pages is taken before the swap lands, it can continue instead of failing.
+  const indexes = pool.context.pages.map(page => page.data.readInt16LE(40));
+  const beyond = buyBase ? Math.min(...indexes.filter(i => i > to), Infinity) : Math.max(...indexes.filter(i => i < from), -Infinity);
+  const crossed = pool.context.pages.filter(page => { const index = page.data.readInt16LE(40); return (index >= from && index <= to) || index === beyond; });
   let context: SnapshotContext = pool.context;
   if (crossed.length > 0 && crossed.length < pool.context.pages.length) {
     try {
@@ -125,14 +129,33 @@ function quoteFrom(pool: Pool, input: SwapInput): SwapQuote & {context: Snapshot
   };
 }
 
-/** The pages this swap can fill: bids when selling base, asks when buying it. */
-const pagesForSwap = (input: SwapInput) => (state: PoolState, funded: FundedPages): number[] =>
-  swapPages(funded, state.active, !(input.sell === 'base' || (input.sell !== 'quote' && input.sell.equals(state.baseMint))));
+/**
+ * The pages this swap can fill, nearest the price first: bids when selling
+ * base, asks when buying it. Only the nearest `limit` are read: a pool can
+ * have hundreds of funded pages, and a swap rarely crosses more than a few.
+ */
+const pagesForSwap = (input: SwapInput, limit: number) => (state: PoolState, funded: FundedPages): number[] => {
+  const buyBase = !(input.sell === 'base' || (input.sell !== 'quote' && input.sell.equals(state.baseMint)));
+  const pages = swapPages(funded, state.active, buyBase);
+  return buyBase ? pages.slice(0, limit) : pages.slice(-limit);
+};
+const NEAR_PAGES = 8, FAR_PAGES = 64;
+/** Read the nearest pages and quote; when the amount runs past them, read further once. */
+async function snapshotAndQuote(connection: Reader, input: SwapInput, extra?: LoadPoolOptions['extra']) {
+  for (const limit of [NEAR_PAGES, FAR_PAGES]) {
+    const pool = await loadPool(connection, input.pool, {pages: pagesForSwap(input, limit), ...(extra ? {extra} : {})});
+    try { return {pool, quoted: quoteFrom(pool, input)}; }
+    catch (error) {
+      const more = swapPages(pool.funded, pool.state.active, !sellsBase(pool, input.sell)).length > pool.pages.size;
+      if (!(error instanceof MagpiPlanError && error.code === 'Exhausted' && more && limit === NEAR_PAGES)) throw error;
+    }
+  }
+  throw new Error('unreachable');
+}
 
 /** Quote a swap from one coherent snapshot. Returns the snapshot so a swap can be built from the same state. */
 export async function quoteSwap(connection: Reader, input: SwapInput): Promise<{quote: SwapQuote; pool: Pool}> {
-  const pool = await loadPool(connection, input.pool, {pages: pagesForSwap(input)});
-  const {context: _context, ...quote} = quoteFrom(pool, input);
+  const {pool, quoted: {context: _context, ...quote}} = await snapshotAndQuote(connection, input);
   return {quote, pool};
 }
 
@@ -142,11 +165,8 @@ export async function quoteSwap(connection: Reader, input: SwapInput): Promise<{
  */
 export async function planSwap(connection: Reader, input: SwapInput): Promise<Plan<SwapQuote>> {
   const payer = input.payer ?? input.user;
-  const pool = await loadPool(connection, input.pool, {
-    pages: pagesForSwap(input),
-    extra: state => { const keys = walletTokenAddresses({base: {mint: state.baseMint, program: state.baseProgram}, quote: {mint: state.quoteMint, program: state.quoteProgram}}, input.user); return [keys.base, keys.quote]; },
-  });
-  const {context, ...quote} = quoteFrom(pool, input);
+  const {pool, quoted: {context, ...quote}} = await snapshotAndQuote(connection, input,
+    state => { const keys = walletTokenAddresses({base: {mint: state.baseMint, program: state.baseProgram}, quote: {mint: state.quoteMint, program: state.quoteProgram}}, input.user); return [keys.base, keys.quote]; });
   const keys = walletTokenAddresses(pool, input.user);
   const wallet = walletTokens({
     pool, owner: input.user, payer,
@@ -154,7 +174,7 @@ export async function planSwap(connection: Reader, input: SwapInput): Promise<Pl
     spend: quote.buyBase ? {base: 0n, quote: quote.amountInAtoms} : {base: quote.amountInAtoms, quote: 0n},
     wrapSol: input.wrapSol, unwrapSol: input.unwrapSol,
   });
-  const {instruction} = swapFromSnapshot({...context, buyBase: quote.buyBase, input: quote.amountInAtoms, minAmountOut: quote.minAmountOutAtoms}, input.user, wallet.base.recipient, wallet.quote.recipient, input.hookAccounts ?? []);
+  const {instruction} = planning('The swap', () => swapFromSnapshot({...context, buyBase: quote.buyBase, input: quote.amountInAtoms, minAmountOut: quote.minAmountOutAtoms}, input.user, wallet.base.recipient, wallet.quote.recipient, input.hookAccounts ?? []));
   const warnings = [...wallet.warnings];
   if (quote.residualAtoms > 0n) warnings.push(`${quote.residualAtoms} atoms of the offer cannot be used at a bin boundary and stay in the wallet; the swap submits ${quote.amountInAtoms}.`);
   if (quote.anchor?.fallback) warnings.push(`This fill does not match the anchor: it is priced by the pool's own bins (${quote.anchor.targetShortfallAtoms} atoms below the anchor target).`);

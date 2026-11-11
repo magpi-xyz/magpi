@@ -63,9 +63,10 @@ export function binFromPrice(pool: Pick<Pool, 'base' | 'quote' | 'state'>, price
   if (rounding !== 'nearest') {
     // A price passed as a number carries float error: one that is a bin's own price to
     // within a billionth names that bin, so `binPrice` output round-trips.
-    if (typeof price === 'number') {
+    // (also when it comes back as a decimal string).
+    if (typeof price !== 'object') {
       const snapped = binFromPrice(pool, ratio, 'nearest', options), exact = binPrice(pool, snapped, options);
-      if (Math.abs(price / exact - 1) < 1e-9) return snapped;
+      if (Math.abs(Number(price) / exact - 1) < 1e-9) return snapped;
     }
     return idFromUnitPrice(ratio, step, u, rounding);
   }

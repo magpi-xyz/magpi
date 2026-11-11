@@ -8,6 +8,7 @@
  * the caller's to choose.
  */
 import type {Shape} from '../client/intent.js';
+import {binFromPrice} from '../client/price.js';
 import type {Strategy} from './strategy.js';
 
 export type RecentreOnDriftConfig = {
@@ -15,6 +16,13 @@ export type RecentreOnDriftConfig = {
   maxDriftBins: number;
   /** Bins to keep each side of the active bin. Default: as many bins as the position holds now (a one-sided position holds fewer after each move, so set this for one). */
   width?: {below: number; above: number};
+  /**
+   * The market price as you see it elsewhere (quote per base, or base per quote with `inverse`),
+   * and how many bins the pool's active bin may differ from it. When a position is out of range,
+   * the active bin sits in empty bins and anyone can move it without a trade; without this check
+   * the strategy would re-lay the position around whatever price it finds. Strongly recommended.
+   */
+  reference?: {price: number | string; inverse?: boolean; maxDeviationBins: number};
   /** Shape of the re-laid range. Default `spot`. */
   shape?: Shape;
   /** Reinvest earned fees in the same move. Default false. */
@@ -24,11 +32,15 @@ export type RecentreOnDriftConfig = {
 export const recentreOnDrift: Strategy<RecentreOnDriftConfig> = {
   name: 'recentre-on-drift',
   describe: config => `Re-centres the position on the pool's active bin with one token-free move when the active bin is more than ${config.maxDriftBins} bins from the middle of the position's range.`,
-  async decide({magpi, target, summary}, config) {
+  async decide({magpi, target, pool, summary}, config) {
     if (!Number.isInteger(config.maxDriftBins) || config.maxDriftBins < 0) throw new Error('maxDriftBins must be a whole number of bins');
     if (!summary?.range) return {action: 'hold', reason: 'The position holds no liquidity.'};
     const {lowerBin, upperBin, activeBin} = summary.range;
     const middle = Math.floor((lowerBin + upperBin) / 2), drift = Math.abs(activeBin - middle);
+    if (config.reference) {
+      const expected = binFromPrice(pool, config.reference.price, 'nearest', {inverse: config.reference.inverse}), off = Math.abs(activeBin - expected);
+      if (off > config.reference.maxDeviationBins) return {action: 'hold', reason: `The pool's active bin ${activeBin} is ${off} bins from the reference price (bin ${expected}), over the limit of ${config.reference.maxDeviationBins}: the pool price is not trusted.`};
+    }
     if (drift <= config.maxDriftBins) return {action: 'hold', reason: `The active bin ${activeBin} is ${drift} bins from the range's middle (${middle}); the limit is ${config.maxDriftBins}.`};
     const plan = await magpi.plan.recentre({...target, ...(config.width ? {range: config.width} : {}), shape: config.shape, compoundFees: config.compoundFees});
     return {action: 'act', reason: `The active bin ${activeBin} is ${drift} bins from the range's middle (${middle}), over the limit of ${config.maxDriftBins}.`, plan};

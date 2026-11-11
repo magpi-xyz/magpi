@@ -11,7 +11,7 @@ This file is for an AI agent that drives Magpi through this SDK, or that changes
 | Move or resize a position | `plan.recentre` | withdraw, close and reopen |
 | Leave a position | `plan.exit` | withdraw, then claim, then close as three plans |
 | Start a pool with liquidity | `plan.createPool` with `deposit` | create the pool, then open in a second plan |
-| Re-price a stale pool you provide liquidity to | `plan.recentre` with `syncPoolPrice: true` | a standalone sync (your own range blocks it) |
+| Re-price a stale pool you provide liquidity to | `plan.recentre` with `centre` and `syncPoolPrice: true` | a standalone sync (your own range blocks it) |
 | Reinvest and collect fees | `plan.settleFees` with `compound: true` | a claim followed by a deposit |
 
 **Read the plan before you sign anything.**
@@ -30,7 +30,7 @@ This file is for an AI agent that drives Magpi through this SDK, or that changes
 
 - **Amounts are atoms, as `bigint`.** Convert with `toAtoms` and `fromAtoms`. Never pass a JavaScript number for an amount.
 - **Prices are quote per base in the pool's own order.** Check `pool.base.mint` and `pool.quote.mint`; pass `inverse: true` when the person thinks in the other direction.
-- **Never reuse a snapshot across actions.** Plan from fresh state each time. A plan carries the slot it was built from; if the pool has traded since, the transaction fails closed and you plan again.
+- **Never reuse a snapshot across actions.** Plan from fresh state each time, and sign promptly. What protects a stale plan differs by flow: a swap lands only within `slippageBps`; a deposit or move lands only if the active bin is within `slippageBins` of the one planned against; a withdraw, exit or claim has no price guard beyond the minimum amounts you set, and pays whatever the position is worth when it lands. Sending the same plan twice is never safe.
 - **Never widen a limit on your own.** `slippageBins`, `slippageBps`, `maxRentLamports` and the minimum amounts are the person's limits. If a plan fails inside them, report it.
 - **`MagpiPlanError` means the plan would fail.** It has a `code` (for example `Dust`, `NoTarget`, `Inventory`) and a message that says what to change. Do not work around it by splitting the action.
 - **When you show a position, show its price range.** `describePosition` returns it with the value and unclaimed fees.

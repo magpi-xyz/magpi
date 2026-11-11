@@ -10,17 +10,20 @@
  * Patterns are written so that this file does not match itself.
  */
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const files = execFileSync('git', ['-C', root, 'ls-files', '-co', '--exclude-standard', '-z']).toString().split('\0').filter(Boolean);
+const tracked = execFileSync('git', ['-C', root, 'ls-files', '-co', '--exclude-standard', '-z']).toString().split('\0').filter(Boolean);
+// `--dist` also scans the built output, which is what the package ships and git ignores.
+const walk = dir => existsSync(join(root, dir)) ? readdirSync(join(root, dir), {withFileTypes: true}).flatMap(e => e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]) : [];
+const files = process.argv.includes('--dist') ? [...tracked, ...walk('dist')] : tracked;
 
 /** Never scanned: third-party or generated content checked by other means. */
 const skip = path =>
   path.startsWith('maintainers/')               // private tooling; removed from any published snapshot
-  || path.startsWith('core/wasm/')              // generated binding, pinned by hash in core/UPSTREAM.json
+  || path.startsWith('core/wasm/') || path.startsWith('dist/core/wasm/')   // generated binding, pinned by hash in core/UPSTREAM.json
   || path === 'package-lock.json' || path === 'LICENSE';
 // The lockfile is full of registry links by nature: check only that every package comes from the public registry.
 const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
@@ -58,7 +61,7 @@ for (const path of files) {
   if (path.startsWith('tests/fixtures/') && path.endsWith('.json')) text = text.replace(/"data":\s*"[A-Za-z0-9+/=]*"/g, '"data": ""');
   // Byte arrays long enough to be a seed or keypair, however they are wrapped across lines.
   if (/\[(?:\s*\d{1,3}\s*,){31,}\s*\d{1,3}\s*,?\s*\]/.test(text)) problems.push(`${path}: a byte array of 32 or more values (looks like a seed or keypair)`);
-  if (path !== 'core/UPSTREAM.json' && /\b[0-9a-f]{64}\b/i.test(text) && !path.startsWith('core/src/')) problems.push(`${path}: a 64-digit hex string (looks like a private key or hash)`);
+  if (path !== 'core/UPSTREAM.json' && /\b[0-9a-f]{64}\b/i.test(text) && !path.startsWith('core/src/') && !path.startsWith('dist/core/')) problems.push(`${path}: a 64-digit hex string (looks like a private key or hash)`);
   text.split('\n').forEach((line, index) => {
     for (const [pattern, what] of rules) if (pattern.test(line)) problems.push(`${path}:${index + 1}: ${what}: ${line.trim().slice(0, 110)}`);
   });

@@ -13,6 +13,7 @@ import {fileURLToPath} from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 execFileSync(process.execPath, [join(root, 'tools/build.mjs')], {stdio: 'inherit'});
+execFileSync(process.execPath, [join(root, 'tools/check-boundary.mjs'), '--dist'], {stdio: 'inherit'});
 const work = mkdtempSync(join(tmpdir(), 'magpi-sdk-package-'));
 try {
   execFileSync('npm', ['pack', '--silent', '--pack-destination', work], {cwd: root, stdio: ['ignore', 'pipe', 'inherit']});

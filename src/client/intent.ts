@@ -100,7 +100,7 @@ export type WalletTokens = {
   after: TransactionInstruction[];
   /** Rent paid for token accounts this plan creates. */
   rentLamports: bigint;
-  /** The part of that rent returned in the same transaction (a wrapped-SOL account created and closed again). */
+  /** Always 0: a wrapped-SOL account created and closed in the same transaction is not counted as rent at all. */
   refundLamports: bigint;
   warnings: string[];
 };
@@ -113,7 +113,10 @@ export type WalletTokens = {
  * A missing account is created. Wrapped SOL is topped up by exactly the shortfall
  * between `spend` and the account's balance. A wrapped-SOL account this plan had
  * to create is closed again at the end, so its rent and any unused SOL return to
- * the owner as native SOL; pass `unwrapSol` to force that either way.
+ * the owner as native SOL; pass `unwrapSol` to force that either way. Such a
+ * temporary account is funded by the owner (who gets the lamports back), even
+ * when someone else pays for the rest, so the owner needs about 0.0015 SOL
+ * for the moment; `unwrapSol: false` keeps the account and bills the payer.
  * `only` names the one token a flow touches (a one-sided fee claim): the other
  * token's account is neither created nor required.
  */
@@ -125,7 +128,8 @@ export function walletTokens(p: {
   wrapSol?: boolean; unwrapSol?: boolean; only?: 'base' | 'quote';
 }): WalletTokens {
   const before: TransactionInstruction[] = [], after: TransactionInstruction[] = [], warnings: string[] = [];
-  let rentLamports = 0n, refundLamports = 0n;
+  let rentLamports = 0n;
+  const refundLamports = 0n;
   const side = (name: 'base' | 'quote'): LpAsset => {
     const token = p.pool[name], account = associatedTokenAddress(p.owner, token.mint, token.program);
     // A bare address holding only lamports is not a token account yet: it is created like a missing one.
@@ -136,7 +140,8 @@ export function walletTokens(p: {
     if (!existing) {
       // An account that is closed again at the end returns its rent to the owner, so the owner funds it.
       before.push(createAssociatedTokenAccountIdempotent({payer: temporary ? p.owner : p.payer, owner: p.owner, mint: token.mint, tokenProgram: token.program}));
-      rentLamports += p.pool.rentForBytes(TOKEN_ACCOUNT_BYTES);
+      // A temporary account's rent comes back in the same transaction: it is not a cost of the plan.
+      if (!temporary) rentLamports += p.pool.rentForBytes(TOKEN_ACCOUNT_BYTES);
     }
     const balance = tokenBalance(existing);
     if (spend > balance) {
@@ -145,7 +150,6 @@ export function walletTokens(p: {
     }
     if (isSol && (p.unwrapSol ?? !existing)) {
       after.push(unwrapSol({owner: p.owner}));
-      if (!existing) refundLamports += p.pool.rentForBytes(TOKEN_ACCOUNT_BYTES);
     }
     return {mint: token.mint, vault: token.vault, recipient: account, program: token.program};
   };

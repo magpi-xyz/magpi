@@ -40,6 +40,8 @@
     "dist",
     "README.md",
     "AGENTS.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "LICENSE",
     "docs"
   ],
@@ -50,7 +52,8 @@
     "test:package": "node tools/test-package.mjs",
     "check:core": "node tools/check-core.mjs",
     "check:boundary": "node tools/check-boundary.mjs",
-    "check": "npm run check:core && npm run check:boundary && npm run typecheck && npm test && npm run test:package"
+    "check": "npm run check:core && npm run check:boundary && npm run typecheck && npm test && npm run test:package",
+    "prepack": "node tools/build.mjs && node tools/check-boundary.mjs --dist"
   },
   "dependencies": {
     "@solana/kit": "8.0.0",
