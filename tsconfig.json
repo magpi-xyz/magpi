@@ -15,6 +15,7 @@
     "core/src/**/*.ts",
     "core/tests/**/*.ts",
     "tests/**/*.ts",
-    "examples/**/*.ts"
+    "examples/**/*.ts",
+    "contrib/**/*.ts"
   ]
 }

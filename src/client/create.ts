@@ -7,19 +7,20 @@
  * matters: a pool opened away from the market price is arbitraged at once.
  */
 import {SYSVAR_RENT_PUBKEY, type Connection, type PublicKey} from '@solana/web3.js';
-import {MAGPI_IDL, marketAccountSize, movePageIds, planLaunch, preflightCreation, syncActiveBinInstruction, type Policy, type TargetBin} from './core.js';
+import {MAGPI_IDL, marketAccountSize, movePageIds, planLaunch, preflightCreation, syncActiveBinInstruction, type Policy} from './core.js';
 import {readAccounts, AccountNotFoundError} from './accounts.js';
 import {canonicalPair, resolveAnchor} from './anchor.js';
 import {pagesOfBins} from './directory.js';
-import {resolveRange, targetsFor, walletTokens, type RangeInput, type Shape} from './intent.js';
+import {resolveRange, targetsFor, walletTokens, type RangeInput, type ShapeInput} from './intent.js';
 import {describeBins, type BinRange} from './liquidity.js';
-import {buildPlan, type BuildOptions, type Plan} from './plan.js';
+import {buildPlan, warning, type BuildOptions, type Plan} from './plan.js';
 import {loadPool, type Pool} from './pool.js';
 import {binFromPrice, binPrice, type PriceInput} from './price.js';
 import {associatedTokenAddress, mintDecimals, vaultAccountBytes, walletAccountBytes} from './tokens.js';
 
 const U64_MAX = (1n << 64n) - 1n;
 
+/** What `plan.createPool` takes: the pair, the bin step, the fee terms, the starting price and an optional first deposit. */
 export type CreatePoolInput = {
   /** Creates and pays for the pool; owns the first position when `deposit` is given. Signs. */
   creator: PublicKey;
@@ -46,7 +47,7 @@ export type CreatePoolInput = {
     positionId?: bigint;
     /** `below`/`above` count from the starting bin. */
     range: RangeInput;
-    shape?: Shape | readonly TargetBin[];
+    shape?: ShapeInput;
     /** Most atoms of `mintA` and `mintB` that may leave the wallet. */
     maxAtomsA: bigint;
     maxAtomsB: bigint;
@@ -56,6 +57,7 @@ export type CreatePoolInput = {
   maxRentLamports?: bigint;
 } & BuildOptions;
 
+/** What `plan.createPool` previews: the new pool, its starting price and, with a deposit, the first position. */
 export type CreatePoolPreview = {
   /** The new pool's address. */
   pool: PublicKey;
@@ -113,7 +115,7 @@ export async function planCreatePool(connection: Connection, input: CreatePoolIn
   const lamportsPerByteYear = rentAccount.data.readBigUInt64LE(0), threshold = rentAccount.data.readDoubleLE(8);
   const rentForBytes = (bytes: number) => BigInt(Math.floor(Number(BigInt(128 + bytes) * lamportsPerByteYear) * threshold));
   const poolRent = rentForBytes(marketAccountSize(input.feePolicy, input.minFeeRatePpb)) + rentForBytes(vaultAccountBytes(baseAccount)) + rentForBytes(vaultAccountBytes(quoteAccount));
-  const warnings = preflight.warnings.map(w => w.message);
+  const warnings = preflight.warnings.map(w => warning(w.code, w.message));
   const previewBase = {
     pool: preflight.market, baseMint, quoteMint, initialActiveBinId: active, initialPrice: binPrice(grid, active),
     anchorLimits: preflight.anchorLimits ?? null, admitsAnchor: preflight.admitsAnchor,
@@ -150,12 +152,13 @@ export async function planCreatePool(connection: Connection, input: CreatePoolIn
   return buildPlan({
     ...input, action: 'createPool', payer: input.creator, slot, groups: [[launch.pool], [...wallet.before, ...launch.open.instructions, ...wallet.after]], rent,
     preview: {...previewBase, range: describeBins(describe, bins, active), positionId},
-    warnings: [...warnings, ...wallet.warnings, `Creates bin page${newPages.length > 1 ? 's' : ''} ${newPages.join(', ')}: ${rent.pageLamports} lamports of page rent is never refunded.`],
+    warnings: [...warnings, ...wallet.warnings, warning('newPages', `Creates bin page${newPages.length > 1 ? 's' : ''} ${newPages.join(', ')}: ${rent.pageLamports} lamports of page rent is never refunded.`)],
   });
 }
 
 // ------------------------------------------------------------------ sync
 
+/** What `plan.syncActiveBin` takes: the pool and the bin to move its price to. */
 export type SyncInput = {
   pool: PublicKey;
   /** Pays the fee. Anyone may sync a pool whose path is clear. */
@@ -171,7 +174,9 @@ export type SyncInput = {
  * uses `planRecentrePosition` with `syncPoolPrice` instead, which lifts the
  * range and moves the price in one instruction.
  */
-export async function planSyncActiveBin(connection: Connection, input: SyncInput): Promise<Plan<{activeBinBefore: number; activeBinAfter: number; priceBefore: number; priceAfter: number}>> {
+export type SyncPreview = {activeBinBefore: number; activeBinAfter: number; priceBefore: number; priceAfter: number};
+
+export async function planSyncActiveBin(connection: Connection, input: SyncInput): Promise<Plan<SyncPreview>> {
   const head = 'price' in input.target ? await loadPool(connection, input.pool, {pages: 'none'}) : null;
   const targetOf = (state: Pool['state']) => ('bin' in input.target ? input.target.bin : binFromPrice({base: head!.base, quote: head!.quote, state}, input.target.price, 'nearest', {inverse: input.target.inverse}));
   const pool = await loadPool(connection, input.pool, {
@@ -185,6 +190,6 @@ export async function planSyncActiveBin(connection: Connection, input: SyncInput
   return buildPlan({
     ...input, action: 'syncActiveBin', payer: input.payer, slot: pool.slot, groups: [[instruction]],
     preview: {activeBinBefore: pool.state.active, activeBinAfter: target, priceBefore: binPrice(pool, pool.state.active), priceAfter: binPrice(pool, target)},
-    warnings: ['There is no offline preview for a sync: simulate before signing. It fails with Inventory when liquidity sits on the path.'],
+    warnings: [warning('noOfflinePreview', 'There is no offline preview for a sync: simulate before signing. It fails with Inventory when liquidity sits on the path.')],
   });
 }

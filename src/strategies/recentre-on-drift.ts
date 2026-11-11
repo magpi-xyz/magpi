@@ -7,10 +7,11 @@
  * the right drift threshold depends on the pair, the bin step and fees, and is
  * the caller's to choose.
  */
-import type {Shape} from '../client/intent.js';
+import type {ShapeInput} from '../client/intent.js';
 import {binFromPrice} from '../client/price.js';
 import type {Strategy} from './strategy.js';
 
+/** Settings for `recentreOnDrift`. */
 export type RecentreOnDriftConfig = {
   /** Act when the active bin is more than this many bins from the range's middle. */
   maxDriftBins: number;
@@ -24,11 +25,12 @@ export type RecentreOnDriftConfig = {
    */
   reference?: {price: number | string; inverse?: boolean; maxDeviationBins: number};
   /** Shape of the re-laid range. Default `spot`. */
-  shape?: Shape;
+  shape?: ShapeInput;
   /** Reinvest earned fees in the same move. Default false. */
   compoundFees?: boolean;
 };
 
+/** Reference strategy: re-centre a position when the price drifts more than a set number of bins from its centre. An example, not a recommendation. */
 export const recentreOnDrift: Strategy<RecentreOnDriftConfig> = {
   name: 'recentre-on-drift',
   describe: config => `Re-centres the position on the pool's active bin with one token-free move when the active bin is more than ${config.maxDriftBins} bins from the middle of the position's range.`,

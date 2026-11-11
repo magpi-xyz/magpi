@@ -4,11 +4,13 @@
  */
 import type {AccountMeta, PublicKey, TransactionInstruction} from '@solana/web3.js';
 import {TOKEN_PROGRAM} from '../../core/src/index.js';
-import {shapeTargetWeights, type TargetBin} from '../../core/src/market.js';
+import type {TargetBin} from '../../core/src/market.js';
+import {bidAsk, curve, shapeWeights, spot, type LiquidityShape} from '../shapes/index.js';
 import type {LpAsset} from '../../core/src/lp-lifecycle.js';
 import type {ChainAccount} from './accounts.js';
 import type {Pool, PoolState} from './pool.js';
 import {binFromPrice, type PriceInput} from './price.js';
+import {warning, type PlanWarning} from './plan.js';
 import {WRAPPED_SOL_MINT, associatedTokenAddress, createAssociatedTokenAccountIdempotent, tokenBalance, unwrapSol, wrapSol, TOKEN_ACCOUNT_BYTES} from './tokens.js';
 
 /** Which bins a position covers. Bin ranges are inclusive. */
@@ -57,31 +59,32 @@ function span(lower: number, upper: number): number[] {
   return Array.from({length: upper - lower + 1}, (_, i) => lower + i);
 }
 
-/**
- * How liquidity is spread over the bins.
- * - `spot`: the same value in every bin.
- * - `curve`: most near the centre, tapering outward.
- * - `bidAsk`: most at the edges, least near the centre.
- * Or give one weight per bin yourself (1..65535 each).
- */
+/** The built-in shapes by name. See `shapes` for what each does. */
 export type Shape = 'spot' | 'curve' | 'bidAsk';
-const SHAPE_ORDINAL = {spot: 0, curve: 1, bidAsk: 2} as const;
 
-export const shapeOrdinal = (shape: Shape): 0 | 1 | 2 => {
-  const ordinal = SHAPE_ORDINAL[shape];
-  if (ordinal === undefined) throw new Error(`Unknown shape ${String(shape)}; use spot, curve or bidAsk`);
-  return ordinal;
-};
+/**
+ * How a flow spreads liquidity over its bins: a built-in shape by name, any
+ * `LiquidityShape` (built-in or your own), or one weight per bin.
+ */
+export type ShapeInput = Shape | LiquidityShape | readonly TargetBin[];
 
-/** Weights for `bins` around `centre`. Custom weights must name exactly the bins. */
-export function targetsFor(shape: Shape | readonly TargetBin[] | undefined, bins: readonly number[], centre: number): TargetBin[] {
-  if (typeof shape === 'object' && !Array.isArray(shape)) throw new Error('shape must be spot, curve, bidAsk or a list of {id, weight}');
-  if (Array.isArray(shape)) {
-    const ids = shape.map(t => t.id).sort((a, b) => a - b);
-    if (ids.length !== bins.length || ids.some((id, i) => id !== bins[i])) throw new Error('Custom weights must name exactly the bins of the range');
-    return [...shape].sort((a, b) => a.id - b.id);
+const BY_NAME: Record<Shape, LiquidityShape> = {spot, curve, bidAsk};
+
+/** Weights for `bins` around `centre`. Default `spot`. */
+export function targetsFor(shape: ShapeInput | undefined, bins: readonly number[], centre: number): TargetBin[] {
+  if (shape === undefined) return shapeWeights(spot, bins, centre);
+  if (typeof shape === 'string') {
+    const named = BY_NAME[shape as Shape];
+    if (!named) throw new Error(`Unknown shape ${String(shape)}; use spot, curve, bidAsk, a LiquidityShape or a list of {id, weight}`);
+    return shapeWeights(named, bins, centre);
   }
-  return shapeTargetWeights(shapeOrdinal((shape as Shape | undefined) ?? 'spot'), bins, centre);
+  if (Array.isArray(shape)) {
+    const ids = (shape as TargetBin[]).map(t => t.id).sort((a, b) => a - b);
+    if (ids.length !== bins.length || ids.some((id, i) => id !== bins[i])) throw new Error('Custom weights must name exactly the bins of the range');
+    return shapeWeights({name: 'custom weights', description: '', weights: () => shape as TargetBin[]}, bins, centre);
+  }
+  if (typeof (shape as LiquidityShape).weights === 'function') return shapeWeights(shape as LiquidityShape, bins, centre);
+  throw new Error('shape must be spot, curve, bidAsk, a LiquidityShape or a list of {id, weight}');
 }
 
 /** A Token-2022 pool needs the caller's resolved token context; fail with instructions otherwise. */
@@ -102,7 +105,7 @@ export type WalletTokens = {
   rentLamports: bigint;
   /** Always 0: a wrapped-SOL account created and closed in the same transaction is not counted as rent at all. */
   refundLamports: bigint;
-  warnings: string[];
+  warnings: PlanWarning[];
 };
 
 /**
@@ -127,7 +130,7 @@ export function walletTokens(p: {
   spend: {base: bigint; quote: bigint};
   wrapSol?: boolean; unwrapSol?: boolean; only?: 'base' | 'quote';
 }): WalletTokens {
-  const before: TransactionInstruction[] = [], after: TransactionInstruction[] = [], warnings: string[] = [];
+  const before: TransactionInstruction[] = [], after: TransactionInstruction[] = [], warnings: PlanWarning[] = [];
   let rentLamports = 0n;
   const refundLamports = 0n;
   const side = (name: 'base' | 'quote'): LpAsset => {
@@ -146,7 +149,7 @@ export function walletTokens(p: {
     const balance = tokenBalance(existing);
     if (spend > balance) {
       if (isSol && p.wrapSol !== false) before.push(...wrapSol({owner: p.owner, lamports: spend - balance}));
-      else warnings.push(`The wallet holds ${balance} atoms of ${token.mint.toBase58()} but the plan may spend up to ${spend}; it fails if the amount actually needed exceeds the balance.`);
+      else warnings.push(warning('walletBalanceShort', `The wallet holds ${balance} atoms of ${token.mint.toBase58()} but the plan may spend up to ${spend}; it fails if the amount actually needed exceeds the balance.`));
     }
     if (isSol && (p.unwrapSol ?? !existing)) {
       after.push(unwrapSol({owner: p.owner}));

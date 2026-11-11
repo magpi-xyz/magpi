@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PROGRAM_ID} from '../core/src/index.js';
 import {quoteSnapshot} from '../core/src/market.js';
-import {MagpiPlanError, binPrice, resolveRange, strategies} from '../src/index.js';
+import {MagpiPlanError, binPrice, strategies} from '../src/index.js';
+import {resolveRange} from './support/internal.js';
 import {spreadFixture} from './support/spread.js';
 
 const span = (a: number, b: number) => Array.from({length: b - a + 1}, (_, i) => a + i);

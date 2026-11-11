@@ -6,7 +6,8 @@ import {PublicKey, SystemProgram, type TransactionInstruction} from '@solana/web
 import {PROGRAM_ID} from '../core/src/index.js';
 import {ALL, decodeInstruction, pageAddress, positionAddress} from '../core/src/market.js';
 import {creditPosition, syntheticMarket, vault} from '../core/tests/support/synthetic-market.js';
-import {Magpi, MagpiPlanError, ASSOCIATED_TOKEN_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, associatedTokenAddress, describePosition, strategies, vaultAccountBytes, walletAccountBytes} from '../src/index.js';
+import {Magpi, MagpiPlanError, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, associatedTokenAddress, describePosition, strategies} from '../src/index.js';
+import {ASSOCIATED_TOKEN_PROGRAM, vaultAccountBytes, walletAccountBytes} from './support/internal.js';
 import {ACTIVE, BASE, MemoryChain, OWNER, PAGE, POSITION_ID, QUOTE, STEP, poolWithPosition} from './support/chain.js';
 
 const names = (instructions: TransactionInstruction[]) => instructions.map(ix =>
@@ -50,7 +51,7 @@ test('a position with no bins can still be described, claimed, redeployed and ex
   const move = args(redeploy.transactions[0].instructions[2]).args as Record<string, unknown>;
   assert.deepEqual([move.principal_credit_base, move.principal_credit_quote], [ALL, ALL]);
   assert.deepEqual(redeploy.preview.moved, {baseAtoms: 1_000_000n, quoteAtoms: 1_000_000n}); assert.equal(redeploy.preview.to!.binCount, 25);
-  assert.deepEqual(redeploy.rent.newPages, [PAGE]); assert.ok(redeploy.warnings.some(w => /never refunded/.test(w)));
+  assert.deepEqual(redeploy.rent.newPages, [PAGE]); assert.ok(redeploy.warnings.some(w => w.code === 'newPages'));
   assert.ok(positionAddress(pool, OWNER, POSITION_ID).equals(redeploy.preview.position));
 });
 
@@ -68,7 +69,7 @@ test('parked principal credit is redeployed by a recentre and offered by a withd
   assert.ok(recentre.preview.moved.quoteAtoms > 0n); assert.ok(recentre.preview.to!.lowerBin < recentre.preview.activeBinAfter);
   const half = await magpi.plan.withdraw({...target, percent: 50});
   assert.equal(args(half.transactions[0].instructions.find(ix => ix.programId.equals(PROGRAM_ID))!).principal_credit_quote, 0n);
-  assert.ok(half.warnings.some(w => /principal credit .* stays in the position/.test(w)));
+  assert.ok(half.warnings.some(w => w.code === 'creditLeft'));
   const all = await magpi.plan.withdraw(target);
   assert.equal(args(all.transactions[0].instructions.find(ix => ix.programId.equals(PROGRAM_ID))!).principal_credit_quote, ALL);
   // The example strategy keeps a stated width instead of shrinking with a one-sided position.
@@ -147,7 +148,7 @@ test('a deposit wraps only the SOL it takes, not its maximum', async () => {
   const bids = await magpi.plan.openPosition({pool, owner, range: {lowerBin: snapshot.state.active - 6, upperBin: snapshot.state.active - 1}, maxBaseAtoms: 5_000_000_000n, maxQuoteAtoms: 400_000n});
   assert.equal(bids.preview.deposit.baseAtoms, 0n);
   assert.ok(!bids.transactions[0].instructions.some(ix => ix.programId.equals(SystemProgram.programId)), 'no SOL transfer');
-  assert.ok(bids.warnings.every(w => !/wallet holds/.test(w)));
+  assert.ok(bids.warnings.every(w => w.code !== 'walletBalanceShort'));
 });
 
 test('token account sizes: classic 165 bytes; Token-2022 adds the fixed-owner record and what the mint requires', () => {

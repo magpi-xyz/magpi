@@ -16,7 +16,7 @@ This file is for an AI agent that drives Magpi through this SDK, or that changes
 
 **Read the plan before you sign anything.**
 
-1. `plan.warnings`: stop and tell the person if any warning is unexpected. A warning about a new bin page means rent that never comes back.
+1. `plan.warnings`: stop and tell the person if any warning is unexpected. Branch on `warning.code`, never on the message text. `newPages` means rent that never comes back.
 2. `plan.rent`: `paidLamports` leaves the wallet; `pageLamports` of it is never refunded.
 3. `plan.preview`: the bins, the price range and the atoms that move. Check it matches the intent.
 4. `plan.atomic`: when `false`, the plan is several transactions and can stop halfway.

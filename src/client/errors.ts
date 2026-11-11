@@ -33,13 +33,21 @@ const EXPLANATIONS: Record<string, string> = {
   QuoteState: 'The pool state cannot be quoted. Re-read the pool; if it persists, report it.',
 };
 
+/** A flow that would fail, refused before anything is built. `code` is stable; the message explains what to do. */
 export class MagpiPlanError extends Error {
+  /** The flow that was refused, in words (for example "The swap"). */
+  readonly action: string;
+  /** The refusal, stable across releases (for example `Dust`, `NoTarget`, `Exhausted`). A minor release can add codes. */
+  readonly code: string;
   /**
-   * @param code The refusal as the preview reported it (for example `Dust`, `NoTarget`, `Inventory`).
+   * @param code - The refusal as the preview reported it.
+   * @param action - The flow that was refused, in words.
    */
-  constructor(readonly code: string, readonly action: string, options?: ErrorOptions) {
+  constructor(code: string, action: string, options?: ErrorOptions) {
     super(`${action} would fail: ${code}. ${EXPLANATIONS[code] ?? 'Re-read the pool and simulate the transaction to see the program\'s own error.'}`, options);
     this.name = 'MagpiPlanError';
+    this.code = code;
+    this.action = action;
   }
 }
 

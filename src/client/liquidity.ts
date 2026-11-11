@@ -14,7 +14,7 @@
  *   never refunded, so nothing is created that receives no liquidity.
  */
 import type {AccountMeta, PublicKey} from '@solana/web3.js';
-import {ALL, movePageIds, pageAddress, positionAddress, previewSelectedOwner, shapeTargetWeights, type MovePreviewRequest} from '../../core/src/market.js';
+import {ALL, movePageIds, pageAddress, positionAddress, previewSelectedOwner, type MovePreviewRequest} from '../../core/src/market.js';
 import type {PageSnapshot} from '../../core/src/exact-storage.js';
 import {planOwnerExit} from '../../core/src/exit.js';
 import {AtomicTransactionError} from '../../core/src/atomic-transaction.js';
@@ -22,11 +22,10 @@ import {decodePosition} from '../../core/src/state.js';
 import {planDeposit as corePlanDeposit, planMove, planOpenPosition as corePlanOpenPosition, planPartialWithdraw, planSettleFees, type PreviewContext} from '../../core/src/rent-minimal.js';
 import type {LpAsset} from '../../core/src/lp-lifecycle.js';
 import {ComputeBudgetProgram} from '@solana/web3.js';
-import type {TargetBin} from '../../core/src/market.js';
 import type {Reader} from './accounts.js';
 import {pagesOfBins} from './directory.js';
-import {requireTokenContext, resolveRange, shapeOrdinal, targetsFor, walletTokenAddresses, walletTokens, type RangeInput, type Shape} from './intent.js';
-import {buildPlan, type BuildOptions, type Plan, type RentSummary} from './plan.js';
+import {requireTokenContext, resolveRange, targetsFor, walletTokenAddresses, walletTokens, type RangeInput, type ShapeInput} from './intent.js';
+import {buildPlan, warning, type BuildOptions, type Plan, type PlanWarning, type RentSummary} from './plan.js';
 import {contextForPages, loadPool, type Pool, type PoolState} from './pool.js';
 import {isAbsentAccount, loadPosition, type Position} from './position.js';
 import {binFromPrice, binPrice} from './price.js';
@@ -88,11 +87,11 @@ function rentSummary(rent: CoreRent, pages: CorePages, wallet: {rentLamports: bi
   };
 }
 
-function storageWarnings(rent: RentSummary, sizingNote: string | null | undefined, unplaced: readonly number[] = []): string[] {
-  const warnings: string[] = [];
-  if (rent.newPages.length) warnings.push(`Creates bin page${rent.newPages.length > 1 ? 's' : ''} ${rent.newPages.join(', ')}. Page rent (${rent.pageLamports} lamports in this plan) is never refunded; a range on existing pages avoids it.`);
-  if (sizingNote) warnings.push(sizingNote);
-  if (unplaced.length) warnings.push(`Bins ${Math.min(...unplaced)}..${Math.max(...unplaced)} (${unplaced.length}) receive nothing at the current price with these amounts; no storage is paid for them.`);
+function storageWarnings(rent: RentSummary, sizingNote: string | null | undefined, unplaced: readonly number[] = []): PlanWarning[] {
+  const warnings: PlanWarning[] = [];
+  if (rent.newPages.length) warnings.push(warning('newPages', `Creates bin page${rent.newPages.length > 1 ? 's' : ''} ${rent.newPages.join(', ')}. Page rent (${rent.pageLamports} lamports in this plan) is never refunded; a range on existing pages avoids it.`));
+  if (sizingNote) warnings.push(warning('sizingAssumption', sizingNote));
+  if (unplaced.length) warnings.push(warning('unplacedBins', `Bins ${Math.min(...unplaced)}..${Math.max(...unplaced)} (${unplaced.length}) receive nothing at the current price with these amounts; no storage is paid for them.`));
   return warnings;
 }
 
@@ -130,12 +129,13 @@ const tokensFor = async (connection: Reader, pool: PublicKey, range: RangeInput 
 
 // ------------------------------------------------------------------ open
 
+/** What `plan.openPosition` takes: the pool, the owner, a range, a shape and the most of each token to deposit. */
 export type OpenPositionInput = LiquidityCommon & {
   /** Default: the lowest position id (0..7) the owner does not use in this pool. */
   positionId?: bigint;
   range: RangeInput;
   /** Default `spot`. */
-  shape?: Shape | readonly TargetBin[];
+  shape?: ShapeInput;
   /** The most base and quote atoms that may leave the wallet. Bins above the active bin take base, bins below take quote. */
   maxBaseAtoms: bigint;
   maxQuoteAtoms: bigint;
@@ -149,6 +149,10 @@ export type OpenPositionInput = LiquidityCommon & {
   allowEmptyPages?: boolean;
 };
 
+/** Opening a position previews the same things as a deposit. */
+export type OpenPositionPreview = DepositPreview;
+
+/** What a deposit previews: the bins, the amounts placed and the position's rows afterwards. */
 export type DepositPreview = {
   positionId: bigint;
   position: PublicKey;
@@ -179,7 +183,7 @@ function depositPreview(pool: Pool, owner: PublicKey, positionId: bigint, core: 
  * wrapped SOL if needed, exactly the page slots and position rows the deposit
  * fills, then the deposit.
  */
-export async function planOpenPosition(connection: Reader, input: OpenPositionInput): Promise<Plan<DepositPreview>> {
+export async function planOpenPosition(connection: Reader, input: OpenPositionInput): Promise<Plan<OpenPositionPreview>> {
   const payer = input.payer ?? input.owner;
   const tokens = await tokensFor(connection, input.pool, input.range);
   const candidates = input.positionId === undefined ? Array.from({length: 8}, (_, i) => BigInt(i)) : [input.positionId];
@@ -213,11 +217,12 @@ export async function planOpenPosition(connection: Reader, input: OpenPositionIn
 
 // ------------------------------------------------------------------ deposit
 
+/** What `plan.deposit` takes: a position and the most of each token to add. */
 export type DepositInput = LiquidityCommon & {
   positionId: bigint;
   /** Default: the bins the position already holds (no new storage). */
   range?: RangeInput;
-  shape?: Shape | readonly TargetBin[];
+  shape?: ShapeInput;
   maxBaseAtoms: bigint;
   maxQuoteAtoms: bigint;
   slippageBins?: number;
@@ -259,6 +264,7 @@ export async function planDeposit(connection: Reader, input: DepositInput): Prom
 
 // ------------------------------------------------------------------ recentre
 
+/** What `plan.recentre` takes: a position and, optionally, a new range, shape or centre. One move, no tokens leave the position. */
 export type RecentreInput = LiquidityCommon & {
   positionId: bigint;
   /** Where the range is centred. Default: the pool's active bin. */
@@ -266,7 +272,7 @@ export type RecentreInput = LiquidityCommon & {
   /** The new bins. `below`/`above` are counted from the centre. Default: as many bins as the position holds now, split evenly around the centre. */
   range?: RangeInput;
   /** Default `spot`. */
-  shape?: Shape;
+  shape?: ShapeInput;
   /**
    * Also move the pool's active bin to the centre, in the same instruction.
    * For a liquidity provider whose pool price has gone stale: it re-prices the
@@ -282,6 +288,7 @@ export type RecentreInput = LiquidityCommon & {
   allowEmptyPages?: boolean;
 };
 
+/** What a re-range previews: the range before and after, what moved and what stays as credit. */
 export type RecentrePreview = {
   positionId: bigint;
   position: PublicKey;
@@ -310,7 +317,6 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
   const payer = input.payer ?? input.owner;
   const needTokens = isPriceRange(input.range) || (input.centre !== undefined && 'price' in input.centre);
   const tokens = needTokens ? await loadPool(connection, input.pool, {pages: 'none'}) : null;
-  const shape = shapeOrdinal(input.shape ?? 'spot');
   const slippageBins = wholeBins('slippageBins', input.slippageBins);
   if (input.syncPoolPrice && input.centre === undefined) throw new Error('syncPoolPrice moves the pool price to `centre`: give the centre bin or price');
   type Loaded = {rows: {id: number}[]; principalCredit: {base: bigint; quote: bigint}} | null;
@@ -324,7 +330,7 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
     const sync = input.syncPoolPrice && centre !== state.active ? {targetActiveBinId: centre} : undefined;
     return {
       centre, ...(sync ? {sync} : {}), positionId: input.positionId, expectedActiveBinId: state.active, maxActiveBinSlippage: sync ? 0 : slippageBins,
-      sources: held.map(id => ({id, fractionPpm: 1_000_000})), targets: shapeTargetWeights(shape, targetIds, sync?.targetActiveBinId ?? state.active),
+      sources: held.map(id => ({id, fractionPpm: 1_000_000})), targets: targetsFor(input.shape, targetIds, sync?.targetActiveBinId ?? state.active),
       // Principal parked in the position by an earlier move goes back into bins with the rest.
       ...(credit.base > 0n ? {principalCreditBase: ALL} : {}), ...(credit.quote > 0n ? {principalCreditQuote: ALL} : {}),
       compoundFees: input.compoundFees ?? false, minBaseRedeployed: 0n, minQuoteRedeployed: 0n,
@@ -370,17 +376,18 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
     },
     warnings: [
       ...storageWarnings(rent, core.sizingNote),
-      ...(binsAfter.length < targets.length ? [`Only ${binsAfter.length} of the ${targets.length} requested bins receive liquidity: the position holds nothing to place on the other side of the price (bins above the active bin take base, bins below take quote). Without a range, the next move keeps ${binsAfter.length} bins.`] : []),
-      ...(sync ? [`This also moves the pool's price: its active bin goes from ${pool.state.active} to ${centre}. Every quote in the pool is re-priced.`] : []),
+      ...(binsAfter.length < targets.length ? [warning('partialPlacement', `Only ${binsAfter.length} of the ${targets.length} requested bins receive liquidity: the position holds nothing to place on the other side of the price (bins above the active bin take base, bins below take quote). Without a range, the next move keeps ${binsAfter.length} bins.`)] : []),
+      ...(sync ? [warning('movesPoolPrice', `This also moves the pool's price: its active bin goes from ${pool.state.active} to ${centre}. Every quote in the pool is re-priced.`)] : []),
       ...(input.centre === undefined && position.bins.length > 0 && (pool.state.active < Math.min(...position.bins) || pool.state.active > Math.max(...position.bins))
-        ? ["The pool's active bin is outside this position's range, and an active bin that sits in empty bins can be moved by anyone without a trade. Check the pool's price against the market before signing, or pass `centre`."] : []),
-      ...(parked ? ['Part of the position could not be placed in the new range and stays in the position as principal credit. The next recentre places it again; withdraw or exit pays it out.'] : []),
+        ? [warning('activeOutsideRange', "The pool's active bin is outside this position's range, and an active bin that sits in empty bins can be moved by anyone without a trade. Check the pool's price against the market before signing, or pass `centre`.")] : []),
+      ...(parked ? [warning('parkedCredit', 'Part of the position could not be placed in the new range and stays in the position as principal credit. The next recentre places it again; withdraw or exit pays it out.')] : []),
     ],
   });
 }
 
 // ------------------------------------------------------------------ withdraw
 
+/** What `plan.withdraw` takes: a position, a share of its bins and optional minimum amounts. */
 export type WithdrawInput = LiquidityCommon & {
   positionId: bigint;
   /** Default: every bin the position holds. */
@@ -396,6 +403,7 @@ export type WithdrawInput = LiquidityCommon & {
   unwrapSol?: boolean;
 };
 
+/** What a position holds: principal (bins plus credit) and unclaimed fees, in token atoms. */
 export type PositionValue = {
   /** Liquidity in bins plus principal credit. */
   principal: {baseAtoms: bigint; quoteAtoms: bigint};
@@ -403,6 +411,7 @@ export type PositionValue = {
   fees: {baseAtoms: bigint; quoteAtoms: bigint};
 };
 
+/** What a withdrawal previews: the bins and shares removed and the rows left. */
 export type WithdrawPreview = {
   positionId: bigint;
   position: PublicKey;
@@ -461,9 +470,9 @@ export async function planWithdraw(connection: Reader, input: WithdrawInput): Pr
     },
     warnings: [
       ...wallet.warnings,
-      ...(everything ? ['This withdraws all liquidity but leaves the position open with its earned fees. Use exit to claim the fees and reclaim the position rent in the same transaction.'] : []),
-      ...(hasCredit && !drawCredit ? [`The position also holds principal credit (${credit.base} base, ${credit.quote} quote atoms) outside its bins; it stays in the position. Pass principalCredit: true to pay it out.`] : []),
-      ...(rows.length > 64 ? [`This removes ${rows.length} bins in one instruction, more than the 64 the exit planner stages at a time; simulate it, and withdraw in parts if it runs out of compute.`] : []),
+      ...(everything ? [warning('withdrawsAll', 'This withdraws all liquidity but leaves the position open with its earned fees. Use exit to claim the fees and reclaim the position rent in the same transaction.')] : []),
+      ...(hasCredit && !drawCredit ? [warning('creditLeft', `The position also holds principal credit (${credit.base} base, ${credit.quote} quote atoms) outside its bins; it stays in the position. Pass principalCredit: true to pay it out.`)] : []),
+      ...(rows.length > 64 ? [warning('largeRemoval', `This removes ${rows.length} bins in one instruction, more than the 64 the exit planner stages at a time; simulate it, and withdraw in parts if it runs out of compute.`)] : []),
     ],
   });
   try { return build(); }
@@ -475,6 +484,7 @@ export async function planWithdraw(connection: Reader, input: WithdrawInput): Pr
 
 // ------------------------------------------------------------------ fees
 
+/** What `plan.settleFees` takes: a position, and whether to claim fees, compound them, or both. */
 export type SettleFeesInput = LiquidityCommon & {
   positionId: bigint;
   /** Pay earned fees to the wallet: both tokens (true), one token, or none (false). Default true. */
@@ -485,6 +495,7 @@ export type SettleFeesInput = LiquidityCommon & {
   unwrapSol?: boolean;
 };
 
+/** What a fee settlement previews: the fees before and the order of the instructions. */
 export type SettleFeesPreview = {
   positionId: bigint;
   position: PublicKey;
@@ -506,7 +517,7 @@ export async function planSettlePositionFees(connection: Reader, input: SettleFe
   const fees = valueOf(pool, position).fees;
   const claimable = claim === 'base' ? fees.baseAtoms : claim === 'quote' ? fees.quoteAtoms : fees.baseAtoms + fees.quoteAtoms;
   const nothing = (compound ? fees.baseAtoms + fees.quoteAtoms : claimable) === 0n
-    ? [`The position has earned no fee${claim === 'base' || claim === 'quote' ? ` in its ${claim} token` : ''} at this snapshot: sending this pays a transaction fee and settles nothing.`] : [];
+    ? [warning('nothingToSettle', `The position has earned no fee${claim === 'base' || claim === 'quote' ? ` in its ${claim} token` : ''} at this snapshot: sending this pays a transaction fee and settles nothing.`)] : [];
   const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: 0n, quote: 0n}, unwrapSol: input.unwrapSol, ...(claim === 'base' || claim === 'quote' ? {only: claim} : {})});
   const core = planning('Settling fees', () => planSettleFees({
     owner: input.owner, payer, market: pool.context.market, positionId: input.positionId, position: position.account, base: wallet.base, quote: wallet.quote,
@@ -526,6 +537,7 @@ export async function planSettlePositionFees(connection: Reader, input: SettleFe
 
 // ------------------------------------------------------------------ exit
 
+/** What `plan.exit` takes: a position and optional minimum amounts. */
 export type ExitInput = LiquidityCommon & {
   positionId: bigint;
   /** Fail unless at least this much principal reaches the wallet. Default 0. */
@@ -534,6 +546,7 @@ export type ExitInput = LiquidityCommon & {
   unwrapSol?: boolean;
 };
 
+/** What an exit previews: everything the position holds and the rent returned. */
 export type ExitPreview = {
   positionId: bigint;
   position: PublicKey;

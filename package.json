@@ -15,10 +15,6 @@
       "types": "./dist/src/index.d.ts",
       "import": "./dist/src/index.js"
     },
-    "./client": {
-      "types": "./dist/src/client/index.d.ts",
-      "import": "./dist/src/client/index.js"
-    },
     "./analytics": {
       "types": "./dist/src/analytics/index.d.ts",
       "import": "./dist/src/analytics/index.js"
@@ -30,10 +26,6 @@
     "./core": {
       "types": "./dist/core/src/index.d.ts",
       "import": "./dist/core/src/index.js"
-    },
-    "./core/*": {
-      "types": "./dist/core/src/*.d.ts",
-      "import": "./dist/core/src/*.js"
     }
   },
   "files": [
@@ -49,11 +41,14 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts core/tests/*.test.ts",
+    "test": "node --import tsx --test 'tests/**/*.test.ts' 'contrib/**/*.test.ts' core/tests/*.test.ts",
     "test:package": "node tools/test-package.mjs",
     "check:core": "node tools/check-core.mjs",
     "check:boundary": "node tools/check-boundary.mjs",
-    "check": "npm run check:core && npm run check:boundary && npm run typecheck && npm test && npm run test:package",
+    "check:contrib": "node tools/check-contrib.mjs",
+    "api": "node tools/build.mjs && node tools/api-report.mjs",
+    "api:update": "node tools/build.mjs && node tools/api-report.mjs --update",
+    "check": "npm run check:core && npm run check:boundary && npm run check:contrib && npm run typecheck && npm test && npm run api && npm run test:package",
     "prepack": "node tools/build.mjs && node tools/check-boundary.mjs --dist"
   },
   "dependencies": {
@@ -61,6 +56,7 @@
     "@solana/web3.js": "1.98.4"
   },
   "devDependencies": {
+    "@microsoft/api-extractor": "7.59.4",
     "@types/node": "22.18.6",
     "tsx": "4.20.6",
     "typescript": "5.9.3"

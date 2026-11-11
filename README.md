@@ -85,8 +85,8 @@ plan.transactions   // in order; each has an unsigned `transaction`, its `signer
 plan.atomic         // true when the whole plan is one transaction
 plan.preview        // what will happen: bins, prices, amounts (flow-specific)
 plan.rent           // lamports paid, refunded, and the never-refunded page part
-plan.warnings       // things to read before signing
-plan.describe()     // all of the above as plain JSON, with every instruction decoded
+plan.warnings       // things to read before signing: {code, message}; branch on `code`
+plan.describe()     // all of the above as plain JSON (with a schemaVersion), every instruction decoded
 ```
 
 `magpi.simulate(plan)` runs it against current state without a signature. `magpi.prepare(plan)` simulates, throws a diagnosed error if it would fail, and returns transactions with a fresh blockhash and a compute limit sized from the simulation (priority fees are charged on the limit, not on use).
@@ -102,15 +102,18 @@ plan.describe()     // all of the above as plain JSON, with every instruction de
 
 ```
 src/client/       the online layer: read state, plan flows, simulate, prepare
-src/analytics/    read-only views computed from snapshots       (contributions welcome)
-src/strategies/   the strategy interface and example strategies (contributions welcome)
+src/analytics/    read-only views computed from snapshots
+src/strategies/   the strategy interface and reference strategies
+src/shapes/       the liquidity-shape interface and the built-in shapes
+contrib/          community strategies, shapes and analytics (in the repo, not the package)
 core/             low-level builders, decoders, previews and planners (generated; see below)
+api/              the recorded public interface; CI fails when it changes unreviewed
 examples/         runnable, read-only scripts
 tests/            unit tests, and replays of recorded mainnet pools
 tools/            checks and the fixture recorder
 ```
 
-`core/` is exported from the upstream Magpi SDK and is not edited here; `npm run check:core` verifies every file against recorded hashes. It is available as `@magpi/sdk/core` for callers that manage their own snapshots. Its pricing math runs in a WebAssembly binding shipped with the package.
+`core/` is exported from the upstream Magpi SDK and is not edited here; `npm run check:core` verifies every file against recorded hashes. It is available as `@magpi/sdk/core` for callers that manage their own snapshots; that entry follows the contract and is not covered by the compatibility policy. Its pricing math runs in a WebAssembly binding shipped with the package.
 
 ## Try it without risk
 
@@ -149,7 +152,7 @@ Tests run offline. `tests/fixtures` holds real pools recorded with `tools/record
 
 ## Contributing
 
-Analytics and strategies are the parts built to grow, and contributions to both are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Agents working in this repository or building on the SDK should read [AGENTS.md](AGENTS.md).
+Strategies, liquidity shapes and analytics are the parts built to grow: each is a small interface the built-in ones implement too, so a contribution plugs in without changing any flow. Start in `contrib/` ([docs/extensions.md](docs/extensions.md)). The public interface changes only by addition ([docs/stability.md](docs/stability.md)). See [CONTRIBUTING.md](CONTRIBUTING.md). Agents working in this repository or building on the SDK should read [AGENTS.md](AGENTS.md).
 
 ## Licence
 

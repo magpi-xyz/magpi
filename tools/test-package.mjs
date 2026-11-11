@@ -29,11 +29,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PublicKey} from '@solana/web3.js';
 import {Magpi, binPrice, describePosition, analytics, strategies} from '@magpi/sdk';
-import {quoteSnapshot, planOpenPosition} from '@magpi/sdk/core';
-import {decodeMarket} from '@magpi/sdk/core/state';
+import {quoteSnapshot, planOpenPosition, decodeMarket} from '@magpi/sdk/core';
 import {recentreOnDrift} from '@magpi/sdk/strategies';
 import {describePosition as viaSubpath} from '@magpi/sdk/analytics';
 assert.equal(typeof quoteSnapshot, 'function'); assert.equal(typeof planOpenPosition, 'function'); assert.equal(typeof decodeMarket, 'function');
+// Only the documented entry points resolve.
+for (const hidden of ['@magpi/sdk/client', '@magpi/sdk/core/state', '@magpi/sdk/src/client/plan.js']) await assert.rejects(import(hidden), {code: 'ERR_PACKAGE_PATH_NOT_EXPORTED'}, hidden);
 assert.equal(strategies.recentreOnDrift, recentreOnDrift); assert.equal(analytics.describePosition, describePosition); assert.equal(viaSubpath, describePosition);
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const chain = {async getMultipleAccountsInfoAndContext(keys) {

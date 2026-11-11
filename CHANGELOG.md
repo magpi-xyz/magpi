@@ -18,9 +18,14 @@ First release.
 - Prices and ranges in human units, in either orientation of the pair.
 - Regime Adaptive and Anchor Adaptive pools. The anchor's accounts are found from the pool alone.
 
-### Analytics and strategies
+- Plan warnings carry a stable `code` (`PlanWarningCode`) and a `message` for people. `describe()` JSON has a `schemaVersion`.
+- Entry points: `@magpi/sdk` (stable), `@magpi/sdk/analytics`, `@magpi/sdk/strategies`, and `@magpi/sdk/core` (generated, not covered by the compatibility policy). The public interface is recorded in `api/` and changes only by addition (`docs/stability.md`).
+
+### Analytics, strategies and shapes
 - `describePosition`: range, value and fees of a position in human units.
 - `Strategy` interface, `evaluate`, and one reference strategy, `recentreOnDrift`. Reference strategies are examples, not recommendations.
+- `LiquidityShape` interface, with `spot`, `curve` and `bidAsk` as its built-in implementations. Every flow that places liquidity accepts a shape by name, as an object (your own included) or as explicit weights.
+- `contrib/` for community strategies, shapes and analytics before they join the package (`docs/extensions.md`).
 
 ### Limits
 - Node only; no browser build yet.

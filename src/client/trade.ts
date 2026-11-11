@@ -10,11 +10,12 @@ import type {AccountMeta, PublicKey} from '@solana/web3.js';
 import {planExactIn, quoteSnapshot, swapFromSnapshot, type SnapshotContext} from '../../core/src/market.js';
 import type {Reader} from './accounts.js';
 import {walletTokenAddresses, walletTokens} from './intent.js';
-import {buildPlan, type BuildOptions, type Plan} from './plan.js';
+import {buildPlan, warning, type BuildOptions, type Plan} from './plan.js';
 import {pageOfBin, swapPages, type FundedPages} from './directory.js';
 import {loadPool, type LoadPoolOptions, type Pool, type PoolState} from './pool.js';
 import {MagpiPlanError, planning} from './errors.js';
 
+/** What a swap or a quote takes: the pool, the trader, the token sold and the amount. */
 export type SwapInput = {
   pool: PublicKey;
   /** The trader. Signs the swap. */
@@ -37,6 +38,7 @@ export type SwapInput = {
   hookAccounts?: AccountMeta[];
 } & BuildOptions;
 
+/** A swap quote from one snapshot: amounts, fees, price, bins crossed and, on an Anchor Adaptive pool, the anchor comparison. */
 export type SwapQuote = {
   pool: PublicKey;
   /** Slot of the snapshot the quote was computed from. */
@@ -176,10 +178,10 @@ export async function planSwap(connection: Reader, input: SwapInput): Promise<Pl
   });
   const {instruction} = planning('The swap', () => swapFromSnapshot({...context, buyBase: quote.buyBase, input: quote.amountInAtoms, minAmountOut: quote.minAmountOutAtoms}, input.user, wallet.base.recipient, wallet.quote.recipient, input.hookAccounts ?? []));
   const warnings = [...wallet.warnings];
-  if (quote.residualAtoms > 0n) warnings.push(`${quote.residualAtoms} atoms of the offer cannot be used at a bin boundary and stay in the wallet; the swap submits ${quote.amountInAtoms}.`);
-  if (quote.anchor?.fallback) warnings.push(`This fill does not match the anchor: it is priced by the pool's own bins (${quote.anchor.targetShortfallAtoms} atoms below the anchor target).`);
+  if (quote.residualAtoms > 0n) warnings.push(warning('swapResidual', `${quote.residualAtoms} atoms of the offer cannot be used at a bin boundary and stay in the wallet; the swap submits ${quote.amountInAtoms}.`));
+  if (quote.anchor?.fallback) warnings.push(warning('anchorFallback', `This fill does not match the anchor: it is priced by the pool's own bins (${quote.anchor.targetShortfallAtoms} atoms below the anchor target).`));
   // A fee this large is never a typo-sized detail: say it, and why it happens.
-  if (quote.effectiveFeeBps >= 100) warnings.push(`The fee is ${(quote.effectiveFeeBps / 100).toFixed(2)}% of the input.${quote.anchor && !quote.anchor.fallback ? " On an Anchor Adaptive pool the fee rises until the fill matches what the anchor pays: the pool's own bins are priced better than the anchor right now, and the difference goes to the pool." : ''}`);
+  if (quote.effectiveFeeBps >= 100) warnings.push(warning('highFee', `The fee is ${(quote.effectiveFeeBps / 100).toFixed(2)}% of the input.${quote.anchor && !quote.anchor.fallback ? " On an Anchor Adaptive pool the fee rises until the fill matches what the anchor pays: the pool's own bins are priced better than the anchor right now, and the difference goes to the pool." : ''}`));
   return buildPlan({
     ...input, action: 'swap', payer, slot: pool.slot, groups: [[...wallet.before, instruction, ...wallet.after]],
     rent: {paidLamports: wallet.rentLamports, pageLamports: 0n, refundedLamports: wallet.refundLamports, newPages: []}, preview: quote, warnings,

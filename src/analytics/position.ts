@@ -6,6 +6,7 @@ import type {Pool} from '../client/pool.js';
 import type {Position} from '../client/position.js';
 import {fromAtoms} from '../client/price.js';
 
+/** A position in human terms: range and prices, principal, unclaimed fees, credit and value. */
 export type PositionSummary = {
   pool: string;
   position: string;

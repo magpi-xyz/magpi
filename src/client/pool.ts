@@ -13,6 +13,7 @@ import {mintDecimals, walletAccountBytes} from './tokens.js';
 /** The decoded pool account. Amounts are token atoms; rates are parts per billion. */
 export type PoolState = ReturnType<typeof decodeMarket>;
 
+/** One of a pool's two tokens: mint, token program, decimals and vault. */
 export type PoolToken = {
   mint: PublicKey;
   /** Token program that owns the mint (classic SPL Token or Token-2022). */
@@ -26,7 +27,9 @@ export type PoolToken = {
   accountBytes: number;
 };
 
+/** A pool as read at one slot: decoded state, both tokens, the pages read, the anchor and the rent parameters. */
 export type Pool = {
+  /** The pool account. */
   address: PublicKey;
   /** Slot of the coherent read. Everything below is as of this slot. */
   slot: number;
@@ -65,6 +68,7 @@ export type PageSelection =
   /** Decide from the pool as read (called again if the pool changed). */
   | ((state: PoolState, funded: FundedPages, account: ChainAccount) => readonly number[]);
 
+/** Options for reading a pool: which pages, extra accounts and a known anchor. */
 export type LoadPoolOptions = {
   pages?: PageSelection;
   /** Other accounts to read at the same slot (a position, token accounts). May depend on the pool's mints and token programs. */

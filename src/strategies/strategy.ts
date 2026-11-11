@@ -17,8 +17,10 @@ import type {Plan} from '../client/plan.js';
 import type {Pool} from '../client/pool.js';
 import type {Position} from '../client/position.js';
 
+/** The position a strategy looks after. */
 export type StrategyTarget = {pool: PublicKey; owner: PublicKey; positionId: bigint};
 
+/** What a strategy sees when it decides: the client, the target and the pool and position at one slot. */
 export type StrategyContext = {
   magpi: Magpi;
   target: StrategyTarget;
@@ -29,16 +31,19 @@ export type StrategyContext = {
   summary: PositionSummary | null;
 };
 
+/** A strategy's answer: hold, or act with an unsigned plan. */
 export type StrategyDecision =
   | {action: 'hold'; reason: string}
   /** `plan` is unsigned. Simulate or review it, then sign and send it. */
   | {action: 'act'; reason: string; plan: Plan<unknown>};
 
+/** A market-making strategy: given one position at one moment, hold or return a plan. */
 export interface Strategy<TConfig> {
   /** Short, stable identifier. */
   readonly name: string;
   /** One paragraph in plain words: what it watches and what it does. */
   describe(config: TConfig): string;
+  /** Look at the position and decide. Never signs or sends. */
   decide(context: StrategyContext, config: TConfig): Promise<StrategyDecision>;
 }
 

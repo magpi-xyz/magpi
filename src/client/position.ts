@@ -12,7 +12,9 @@ import {loadPool, type LoadPoolOptions, type Pool, type PoolState} from './pool.
 /** The decoded position account. `rows` are the bins it holds, sorted by bin id. */
 export type PositionState = ReturnType<typeof decodePosition>;
 
+/** A position as read at one slot: its address, owner, id, bins and decoded state. */
 export type Position = {
+  /** The position account. */
   address: PublicKey;
   owner: PublicKey;
   positionId: bigint;
@@ -33,6 +35,7 @@ function toPosition(account: ChainAccount, expected: {market: PublicKey; owner: 
   return {address: account.key, owner: expected.owner, positionId: expected.positionId, account, state, bins: state.rows.map(row => row.id)};
 }
 
+/** Options for reading a position with its pool. */
 export type LoadPositionOptions = {
   /** More pages to read with the snapshot, decided from the pool and position as read. */
   pages?: (pool: PoolState, position: PositionState | null, funded: FundedPages, poolAccount: ChainAccount) => readonly number[];

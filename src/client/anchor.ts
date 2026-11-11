@@ -17,13 +17,14 @@ import {PublicKey, SYSVAR_CLOCK_PUBKEY} from '@solana/web3.js';
 import {PROGRAM_ID} from '../../core/src/index.js';
 import {AccountNotFoundError, readAccounts, type Reader} from './accounts.js';
 
-/** External pool programs an anchor can live on. */
-export const ANCHOR_VENUES = {
+/** External pool programs an anchor can live on. A minor release can add venues. */
+export type AnchorVenue = 'pumpswap' | 'meteora-damm-v2' | 'raydium-cpmm';
+
+export const ANCHOR_VENUES: Record<AnchorVenue, {template: number; program: PublicKey}> = {
   pumpswap: {template: 2, program: new PublicKey('pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA')},
   'meteora-damm-v2': {template: 3, program: new PublicKey('cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG')},
   'raydium-cpmm': {template: 4, program: new PublicKey('CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C')},
-} as const;
-export type AnchorVenue = keyof typeof ANCHOR_VENUES;
+};
 
 const PUMPSWAP_GLOBAL_CONFIG = new PublicKey('ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw');
 const PUMPSWAP_FEE_CONFIG = new PublicKey('5PHirr8joyTMp9JMm6nW7hNDVyEYdkzDqazxPD7RaTjx');
@@ -32,6 +33,7 @@ const ANCHOR_SEED = Buffer.from('magpi-anchor-v1');
 const ANCHOR_RECORD_BYTES = 165;
 const ANCHOR_DISCRIMINATOR = createHash('sha256').update('account:Anchor').digest().subarray(0, 8);
 
+/** The admitted anchor of an Anchor Adaptive pool: its venue, source pool, revision and the eight accounts a quote or swap reads. */
 export type AnchorContext = {
   /** The pair's anchor record (a Magpi account). */
   record: PublicKey;

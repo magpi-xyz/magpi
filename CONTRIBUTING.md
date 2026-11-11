@@ -6,9 +6,12 @@ Thank you for helping. This page says where things go and what a change needs.
 
 | You want to add | Put it in | It must |
 |---|---|---|
+| A new strategy, shape or analytics view | `contrib/<kind>/<name>/` first | follow `docs/extensions.md`; it graduates into `src/` later |
 | A read-only view: position or pool statistics, fee income, performance from events | `src/analytics/` | take a snapshot or decoded events and return plain data; build no transaction |
 | Market-making logic | `src/strategies/` | implement `Strategy`; return a decision and, to act, an unsigned plan; never sign or send |
+| A way to spread liquidity | `src/shapes/` | implement `LiquidityShape`; be a pure function of its input |
 | A new flow, or a fix to one | `src/client/` | return a `Plan`; follow the rules below |
+| A faster or cheaper implementation | where the code is | keep every output identical: the recorded-pool tests must pass unchanged |
 | A runnable script | `examples/` | be read-only: plan and simulate only |
 
 `core/` is generated from the upstream Magpi SDK and is not edited here. If something in it is wrong or missing, open an issue describing it.
@@ -46,6 +49,13 @@ MAGPI_RPC_URL=... npx tsx tools/record-snapshot.ts <name> <pool> <owner> [positi
 ```
 
 This writes `tests/fixtures/<name>.json`: the pool's raw accounts at one slot and what the program paid for a simulated swap each way. It is read-only. A test replays the fixture with `MemoryChain.fromFixture`.
+
+## The public interface
+
+The public interface changes like a deployed contract: by addition only.
+Read `docs/stability.md` before changing anything exported. `api/*.api.md`
+records the interface; `npm run check` fails when it changes, so the change
+is visible in review. Run `npm run api:update` to accept it.
 
 ## Changelog
 

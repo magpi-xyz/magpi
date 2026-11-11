@@ -4,7 +4,8 @@ import {createHash} from 'node:crypto';
 import {PublicKey, SYSVAR_CLOCK_PUBKEY, type TransactionInstruction} from '@solana/web3.js';
 import {PROGRAM_ID} from '../core/src/index.js';
 import {decodeInstruction, marketAddress, regimeAdaptivePreset} from '../core/src/market.js';
-import {Magpi, MagpiSimulationError, ANCHOR_VENUES, anchorAddress, binPrice, computeLimitFor, resolveAnchor, MAX_COMPUTE_UNITS, UNSET_BLOCKHASH, toJson} from '../src/index.js';
+import {Magpi, MagpiSimulationError, anchorAddress, binPrice} from '../src/index.js';
+import {ANCHOR_VENUES, computeLimitFor, resolveAnchor, MAX_COMPUTE_UNITS, UNSET_BLOCKHASH, toJson} from './support/internal.js';
 import {ACTIVE, BASE, MemoryChain, OWNER, POSITION_ID, QUOTE, SYSTEM, poolWithPosition} from './support/chain.js';
 
 const magpiNames = (instructions: TransactionInstruction[]) => instructions.filter(ix => ix.programId.equals(PROGRAM_ID)).map(ix => decodeInstruction(ix.data).name);
@@ -28,7 +29,7 @@ test('create pool: the pool, its page, the position and the first deposit are on
   assert.equal(inverse.preview.initialActiveBinId, plan.preview.initialActiveBinId);
   assert.deepEqual(magpiNames(inverse.transactions[0].instructions), ['initialize_pool']); assert.equal(inverse.preview.range, null);
   assert.equal(plan.preview.range!.binCount, 7); assert.ok(plan.preview.range!.inRange); assert.equal(plan.rent.newPages.length, 1);
-  assert.ok(plan.rent.paidLamports > plan.rent.pageLamports && plan.rent.pageLamports > 0n); assert.ok(plan.warnings.some(w => /never refunded/.test(w)));
+  assert.ok(plan.rent.paidLamports > plan.rent.pageLamports && plan.rent.pageLamports > 0n); assert.ok(plan.warnings.some(w => w.code === 'newPages'));
   await assert.rejects(magpi.plan.createPool({creator: OWNER, mintA: BASE, mintB: QUOTE, binStepBps: 25, minFeeRatePpb: 1_000_000, feePolicy}), /exactly one of initialPrice/);
   await assert.rejects(magpi.plan.createPool({creator: OWNER, mintA: BASE, mintB: BASE, binStepBps: 25, minFeeRatePpb: 1_000_000, feePolicy, initialActiveBinId: 0}), /two different mints/);
   // An Anchor Adaptive pool on a pair with no admitted anchor needs the anchor accounts and proofs from the caller.

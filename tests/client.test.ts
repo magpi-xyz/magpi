@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {ComputeBudgetProgram, PublicKey, type TransactionInstruction} from '@solana/web3.js';
 import {PROGRAM_ID} from '../core/src/index.js';
 import {decodeInstruction, pageAddress, positionAddress} from '../core/src/market.js';
-import {Magpi, IncoherentReadError, readAccounts, fundedPages, swapPages, pagesOfBins, pageSpan, binFromPrice, binPrice, decimalToRatio, toAtoms, fromAtoms,
-  resolveRange, targetsFor, associatedTokenAddress, ASSOCIATED_TOKEN_PROGRAM, describePosition, UNSET_BLOCKHASH} from '../src/index.js';
+import {Magpi, IncoherentReadError, binFromPrice, binPrice, decimalToRatio, toAtoms, fromAtoms, associatedTokenAddress, describePosition} from '../src/index.js';
+import {readAccounts, fundedPages, swapPages, pagesOfBins, pageSpan, resolveRange, targetsFor, ASSOCIATED_TOKEN_PROGRAM, UNSET_BLOCKHASH} from './support/internal.js';
 import {ACTIVE, BASE, MemoryChain, OWNER, PAGE, POSITION_ID, QUOTE, STEP, TIMESTAMP, poolWithPosition} from './support/chain.js';
 
 const names = (instructions: TransactionInstruction[]) => instructions.map(ix =>
@@ -89,7 +89,7 @@ test('open: token accounts, exact storage and the deposit travel in one transact
   // The page already has these bins: no page rent, only the position and the two token accounts.
   assert.equal(plan.rent.pageLamports, 0n); assert.deepEqual(plan.rent.newPages, []); assert.equal(plan.rent.paidLamports, rent(216 + 92 * 7) + 2n * rent(165));
   assert.deepEqual(plan.transactions[0].signers.map(k => k.toBase58()), [stranger.toBase58()]);
-  assert.ok(plan.warnings.some(w => /wallet holds 0 atoms/.test(w)));
+  assert.ok(plan.warnings.some(w => w.code === 'walletBalanceShort' && /holds 0 atoms/.test(w.message)));
   assert.equal(plan.transactions[0].transaction.message.recentBlockhash, UNSET_BLOCKHASH);
   // The owner already has position 1: the next free id is picked, and an explicit clash is refused.
   const own = await magpi.plan.openPosition({pool, owner: OWNER, range: {below: 1, above: 1}, maxBaseAtoms: 4_000n, maxQuoteAtoms: 4_000n});
@@ -101,7 +101,7 @@ test('open: token accounts, exact storage and the deposit travel in one transact
   // Bins -2562 and -2561 are on the new page -11; -2560..-2558 take three new slots on the existing page -10.
   assert.deepEqual(names(far.transactions[0].instructions), ['initialize_bin_page', 'grow_bin_page_capacity', 'initialize_position', 'add_liquidity']);
   const farPages = rent(373 + 138 * 2) + 3n * 138n * 6960n;
-  assert.deepEqual(far.rent.newPages, [-11]); assert.equal(far.rent.pageLamports, farPages); assert.ok(far.warnings.some(w => /never refunded/.test(w)));
+  assert.deepEqual(far.rent.newPages, [-11]); assert.equal(far.rent.pageLamports, farPages); assert.ok(far.warnings.some(w => w.code === 'newPages'));
   const summary = far.describe() as {transactions: {instructions: {name: string}[]}[]; rent: {pageLamports: string}};
   assert.equal(summary.transactions[0].instructions[0].name, 'initialize_bin_page'); assert.equal(summary.rent.pageLamports, farPages.toString());
 });
@@ -119,10 +119,10 @@ test('deposit, withdraw, fees and exit plan against the held bins without new st
   assert.deepEqual(names(partial.transactions[0].instructions), ['remove_liquidity']); assert.equal(partial.preview.positionRowsAfter, 25); assert.ok(partial.preview.rows.every(r => !r.allShares));
   await assert.rejects(magpi.plan.withdraw({...target, percent: 0}), /percent/); await assert.rejects(magpi.plan.withdraw({...target, bins: [5]}), /does not hold bin 5/);
   const everything = await magpi.plan.withdraw(target);
-  assert.ok(everything.warnings.some(w => /Use exit/.test(w)));
+  assert.ok(everything.warnings.some(w => w.code === 'withdrawsAll'));
   const claim = await magpi.plan.settleFees(target);
   assert.deepEqual(names(claim.transactions[0].instructions), ['claim_swap_fee']); assert.deepEqual(claim.preview.order, ['claim_swap_fee']);
-  assert.ok(claim.warnings.some(w => /earned no fee/.test(w)), 'a claim that settles nothing says so');
+  assert.ok(claim.warnings.some(w => w.code === 'nothingToSettle'), 'a claim that settles nothing says so');
   // The claim carries the page of the held bins, which the program needs to settle them.
   assert.ok(claim.transactions[0].instructions[0].keys.some(k => k.pubkey.equals(pageAddress(pool, PAGE)) && k.isWritable));
   const both = await magpi.plan.settleFees({...target, compound: true});

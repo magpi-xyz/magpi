@@ -11,7 +11,8 @@ import {readFileSync} from 'node:fs';
 import {ComputeBudgetProgram, PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, type TransactionInstruction} from '@solana/web3.js';
 import {PROGRAM_ID} from '../core/src/index.js';
 import {decodeInstruction} from '../core/src/market.js';
-import {Magpi, MagpiPlanError, associatedTokenAddress, ANCHOR_VENUES, ASSOCIATED_TOKEN_PROGRAM, TOKEN_PROGRAM, anchorAddress, describePosition, poolPrice, strategies} from '../src/index.js';
+import {Magpi, MagpiPlanError, associatedTokenAddress, TOKEN_PROGRAM, anchorAddress, describePosition, poolPrice, strategies} from '../src/index.js';
+import {ANCHOR_VENUES, ASSOCIATED_TOKEN_PROGRAM} from './support/internal.js';
 import {MemoryChain} from './support/chain.js';
 
 type Fixture = Parameters<typeof MemoryChain.fromFixture>[0] & {pool: string; owner: string; positionId: string; swaps: Record<'base' | 'quote', {amountInAtoms: string; receivedAtoms?: string | null; planError?: string}>};
@@ -45,7 +46,7 @@ test('Anchor Adaptive pool: the anchor is found from the pool alone and quotes e
     assert.ok(quote.feeMint.equals(quote.sellMint)); assert.equal(quote.feeAtoms, quote.lpFeeAtoms + quote.protocolFeeAtoms);
     // A plan never carries a fee of 1% or more without saying so.
     const plan = await magpi.plan.swap({pool, user: owner, sell, amountInAtoms: BigInt(recorded.amountInAtoms)});
-    assert.equal(plan.warnings.some(w => /^The fee is \d+\.\d\d% of the input/.test(w)), quote.effectiveFeeBps >= 100, `fee warning, sell ${sell} at ${quote.effectiveFeeBps} bps`);
+    assert.equal(plan.warnings.some(w => w.code === 'highFee'), quote.effectiveFeeBps >= 100, `fee warning, sell ${sell} at ${quote.effectiveFeeBps} bps`);
     fees.push(quote.effectiveFeeBps);
   }
   assert.ok(fees.some(bps => bps >= 100), 'the recorded pool has a direction where the fee makes up the gap to the anchor');
@@ -91,7 +92,7 @@ for (const name of ['anchor-adaptive-raydium-cpmm', 'regime-adaptive-sol-usdc'])
     assert.ok(!names(recentre.transactions[0].instructions).some(n => n === 'remove_liquidity' || n === 'close_position' || n === 'initialize_position'), 'a re-range never withdraws or reopens');
     assert.equal(recentre.rent.pageLamports, 0n); assert.ok(recentre.preview.to!.inRange);
     // A one-sided position cannot fill both sides of the price, and the plan says so instead of shrinking silently.
-    assert.equal(recentre.preview.to!.binCount < recentre.preview.requested!.binCount, recentre.warnings.some(w => /requested bins receive liquidity/.test(w)));
+    assert.equal(recentre.preview.to!.binCount < recentre.preview.requested!.binCount, recentre.warnings.some(w => w.code === 'partialPlacement'));
     const claim = await magpi.plan.settleFees(target);
     assert.deepEqual(names(claim.transactions[0].instructions), ['claim_swap_fee']);
     assert.deepEqual(claim.preview.feesBefore, {baseAtoms: summary.unclaimedFees.baseAtoms, quoteAtoms: summary.unclaimedFees.quoteAtoms});

@@ -39,6 +39,7 @@ function pagesOfSide(directory: Buffer, offset: number): number[] {
   return pages;
 }
 
+/** The bin pages that hold liquidity, from the pool's own directory: bids below the price, asks above it. */
 export type FundedPages = {
   /** Pages with base liquidity (asks), ascending. */
   base: number[];

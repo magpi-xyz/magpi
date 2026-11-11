@@ -7,10 +7,10 @@
  * through `readAccounts`, which returns one slot for the whole read.
  */
 import type {AccountInfo, Commitment, Connection, PublicKey} from '@solana/web3.js';
-import type {RentAccount} from '../../core/src/rent.js';
 
 /** An account as read from chain: address, owner, data and lamports. */
-export type ChainAccount = RentAccount;
+/** An account as read from the chain. */
+export type ChainAccount = {key: PublicKey; owner: PublicKey; data: Buffer; lamports: bigint; executable: boolean};
 
 /** The RPC surface the SDK reads through. A `Connection` satisfies it. */
 export type Reader = Pick<Connection, 'getMultipleAccountsInfoAndContext'>;
@@ -25,9 +25,15 @@ export class IncoherentReadError extends Error {
 
 /** A required account does not exist. `what` says which one in plain words. */
 export class AccountNotFoundError extends Error {
-  constructor(readonly what: string, readonly address?: PublicKey) {
+  /** Which account, in plain words (for example "Pool"). */
+  readonly what: string;
+  /** Its address, when known. */
+  readonly address?: PublicKey;
+  constructor(what: string, address?: PublicKey) {
     super(address ? `${what} not found: ${address.toBase58()}` : `${what} not found`);
     this.name = 'AccountNotFoundError';
+    this.what = what;
+    if (address) this.address = address;
   }
 }
 
