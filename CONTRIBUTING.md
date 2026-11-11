@@ -47,6 +47,10 @@ MAGPI_RPC_URL=... npx tsx tools/record-snapshot.ts <name> <pool> <owner> [positi
 
 This writes `tests/fixtures/<name>.json`: the pool's raw accounts at one slot and what the program paid for a simulated swap each way. It is read-only. A test replays the fixture with `MemoryChain.fromFixture`.
 
+## Changelog
+
+A change an integrator can see (a new flow or option, a changed default, a new warning or refusal, a fix) adds a line under "Unreleased" in `CHANGELOG.md`, saying what they have to do, if anything.
+
 ## What must never be committed
 
 - Keys, wallet files, seed phrases.
