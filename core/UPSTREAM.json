@@ -1,6 +1,6 @@
 {
-  "commit": "5fc6eb9ac92068e1a8890aef52a09d267db1252f",
-  "sdkPackageSha256": "0629fcb6508bcac17f3551152f0ccf292c4b6b1e3670112381f690460a5a2c86",
+  "commit": "4c386d4f501442fbdae7d3535ed754a81899bc71",
+  "sdkPackageSha256": "e9fd2d063f92604c4e110057b68a53b954efcaa867599017d9141865b764a3f0",
   "note": "Generated. core/ is exported from the upstream Magpi SDK at this commit; tools/check-core.mjs verifies every file against the hashes below.",
   "files": {
     "core/tests/claims.test.ts": {
@@ -160,7 +160,7 @@
     }
   },
   "wasm": {
-    "magpi_wasm_bg.wasm": "43affd011a4cdd982519e1bdeff84d7b17f587210a5ccfdb7fb014cfeb00ab67",
+    "magpi_wasm_bg.wasm": "b6d44a3b3d5e12115287172688bfe621bc978c2fb6008b64ec801c5e8232752f",
     "magpi_wasm_bg.wasm.d.ts": "43c61bcb9b1d75e61a54dc973c4b69fa21c7af448ed32227243786c5577a62b4",
     "magpi_wasm.cjs": "4db51a140862d32f378eb343e1f00dc96714712acf145ed1a01dd8b08cba9730",
     "magpi_wasm.d.ts": "5404338b4f1b922b165b6448409fa375c45dbcff8c52ab9764fd8aea0e95570f"
