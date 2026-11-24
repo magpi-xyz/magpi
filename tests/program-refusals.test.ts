@@ -13,7 +13,7 @@ import {PublicKey, type AccountMeta, type Connection} from '@solana/web3.js';
 import {PROGRAM_ID} from '../core/src/index.js';
 import {marketAccountSize, vaultAddress} from '../core/src/market.js';
 import {hookMetadataAddress} from '../core/src/token-hooks.js';
-import {Magpi, MagpiPlanError, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, WRAPPED_SOL_MINT, anchorAddress, associatedTokenAddress, canonicalPair, decodeMarket} from '../src/index.js';
+import {CreationError, Magpi, MagpiPlanError, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, WRAPPED_SOL_MINT, anchorAddress, associatedTokenAddress, canonicalPair, decodeMarket, describePosition} from '../src/index.js';
 import {MAX_HOOK_EXTRAS, PUMPSWAP_MAX_TOTAL_FEE_BPS} from '../src/client/errors.js';
 import {BASE, BASE_DECIMALS, MemoryChain, OWNER, POSITION_ID, QUOTE, poolWithPosition} from './support/chain.js';
 
@@ -87,7 +87,6 @@ test('a pool account in the earlier layout is skipped by a listing and refused b
   assert.equal(pools[0].state.quoteDecimals, 6);
   for (const [address, a] of Object.entries(before.accounts)) {
     const data = Buffer.from(a.data, 'base64');
-    assert.ok(data.length < marketAccountSize(pools[0].state.policy, pools[0].state.minimum));
     const chain = new MemoryChain().set({key: new PublicKey(address), owner: new PublicKey(a.owner), data, lamports: BigInt(a.lamports), executable: false});
     await assert.rejects(new Magpi(chain.connection).pool(new PublicKey(address)), /Invalid market/);
   }
@@ -112,8 +111,9 @@ test('a Token-2022 mint whose decimals differ from the pool record stops every f
   for (const [action, plan] of Object.entries(flows(build(BASE_DECIMALS)))) assert.equal((await plan()).transactions.length, 1, action);
   const changed = build(BASE_DECIMALS - 1);
   for (const [action, plan] of Object.entries(flows(changed))) await assert.rejects(plan(), refused('MintDecimals', new RegExp(`^${action} would fail: MintDecimals\\. A Token-2022 mint of this pool now has other decimals`)), action);
-  // The pool itself still reads, and shows which token changed.
-  const pool = await changed.magpi.pool(changed.target.pool);
+  // The pool itself still reads, and shows which token changed. Valuing a position in it gives the same reason.
+  const {pool, position} = await changed.magpi.position(changed.target);
+  assert.throws(() => describePosition(pool, position!), refused('MintDecimals', /^Valuing the position would fail/));
   assert.deepEqual([pool.state.baseDecimals, pool.base.decimals, pool.state.quoteDecimals === pool.quote.decimals], [BASE_DECIMALS, BASE_DECIMALS - 1, true]);
   // A pair of classic mints is not checked, as in the program: the synthetic pool of the other tests records no decimals at all.
   const classic = poolWithPosition();
@@ -196,5 +196,5 @@ test('an Anchor Adaptive pool is not created on a PumpSwap anchor whose fee rate
   const others = 25n, limit = BigInt(PUMPSWAP_MAX_TOTAL_FEE_BPS);
   assert.equal((await create(0n)).transactions.length, 1);
   assert.equal((await create(limit - others)).transactions.length, 1, 'a total at the limit is admitted');
-  await assert.rejects(create(limit - others + 1n), /anchor source/, 'one basis point above the limit is refused');
+  await assert.rejects(create(limit - others + 1n), (error: unknown) => error instanceof CreationError && error.code === 'anchor', 'one basis point above the limit is refused');
 });

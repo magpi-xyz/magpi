@@ -20,8 +20,8 @@
  *   3. Runs `tools/record-snapshot.ts` against the local validator. The
  *      recorded payouts are therefore what this binary pays.
  *
- * It refuses to start when a port it needs is taken, and stops only the
- * validator it started.
+ * It refuses to start when the RPC, websocket, faucet or gossip port it uses
+ * is taken, and stops only the validator it started.
  */
 import {execFileSync, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -92,12 +92,31 @@ seedTokens(usdc, 100_000_000n);
 // ------------------------------------------------------------------ the validator
 const RPC_PORT = 18899, FAUCET_PORT = 19900, GOSSIP_PORT = 18001, DYNAMIC = [18002, 18030] as const;
 const free = (port: number) => new Promise<boolean>(done => { const s = createServer(); s.once('error', () => done(false)); s.listen(port, '127.0.0.1', () => s.close(() => done(true))); });
-for (const port of [RPC_PORT, RPC_PORT + 1, FAUCET_PORT, GOSSIP_PORT]) if (!(await free(port))) throw new Error(`port ${port} is in use; stop whatever holds it or change the ports in this script`);
+for (const port of [RPC_PORT, RPC_PORT + 1, FAUCET_PORT, GOSSIP_PORT]) if (!(await free(port))) {
+  rmSync(work, {recursive: true, force: true});
+  throw new Error(`port ${port} is in use; stop whatever holds it or change the ports in this script`);
+}
 const endpoint = `http://127.0.0.1:${RPC_PORT}`;
 const child = spawn(validator, ['--ledger', join(work, 'ledger'), '--reset', '--quiet', '--bind-address', '127.0.0.1', '--rpc-port', String(RPC_PORT), '--faucet-port', String(FAUCET_PORT),
   '--gossip-port', String(GOSSIP_PORT), '--dynamic-port-range', `${DYNAMIC[0]}-${DYNAMIC[1]}`, '--bpf-program', PROGRAM_ID.toBase58(), resolve(program), ...seeded], {stdio: 'ignore'});
-const stop = () => { if (child.exitCode === null) child.kill('SIGTERM'); rmSync(work, {recursive: true, force: true}); };
-process.on('exit', stop);
+const exited = new Promise<void>(done => child.once('exit', () => done()));
+/** Stop the validator this run started, wait for it to go, then remove its ledger. Safe to call twice. */
+let stopping: Promise<void> | null = null;
+const stop = () => stopping ??= (async () => {
+  if (child.exitCode === null && child.signalCode === null) {
+    child.kill('SIGTERM');
+    const forced = setTimeout(() => child.kill('SIGKILL'), 15_000);
+    await exited;
+    clearTimeout(forced);
+  }
+  rmSync(work, {recursive: true, force: true});
+})();
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(signal, () => void stop().then(() => process.exit(1)));
+// Last resort when the process ends without passing through `stop` (an uncaught error).
+process.on('exit', () => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+
+process.on('uncaughtException', error => { console.error(error); void stop().then(() => process.exit(1)); });
+process.on('unhandledRejection', error => { console.error(error); void stop().then(() => process.exit(1)); });
 
 const connection = new Connection(endpoint, 'confirmed');
 for (let attempt = 0; ; attempt++) {
@@ -154,7 +173,7 @@ const user = owner.publicKey;
   await send('regime park', await magpi.plan.recentre({pool, owner: user, positionId: 1n, centre: {bin: -2451}, range: {lowerBin: -2446, upperBin: -2426}, syncPoolPrice: true}));
   record(REGIME, pool, 5_000_000n, 500_000n);
 }
-stop();
+await stop();
 console.log('fixtures recorded; run `npm run check`');
 // The connection keeps trying to reach the stopped validator; end the process here.
 process.exit(0);

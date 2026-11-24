@@ -444,6 +444,7 @@ export type WithdrawPreview = {
 };
 
 export function valueOf(pool: Pool, position: Position): PositionValue {
+  requireRecordedDecimals(pool, 'Valuing the position');
   // With no bins there is nothing to preview: the position is its two credit balances.
   if (position.bins.length === 0) return {
     principal: {baseAtoms: position.state.principalCredit.base, quoteAtoms: position.state.principalCredit.quote},

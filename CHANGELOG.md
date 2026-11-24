@@ -7,14 +7,14 @@ Each entry says what an integrator has to do, if anything.
 
 ## Unreleased
 
-For the program as fixed after its November 2026 audit (upstream commit `3809090c`). This version reads pools of that program only.
+**Breaking.** For the program as fixed after its November 2026 audit (upstream commit `3809090c`). This version reads pools of that program only: adopt it when the program is upgraded, not before. Withdraw liquidity from existing pools with the previous version before the upgrade; the upgraded program does not move liquidity in a pool created before it.
 
 - **Pool accounts are 66 bytes larger** and record the decimals both mints had when the pool was created. `decodeMarket`, `Pool.state` and `findPools` return them as `baseDecimals` and `quoteDecimals`. Nothing to do unless you size or decode pool accounts yourself: use `marketAccountSize` and `decodeMarket`.
-- **A pool created before the upgrade is not read.** `findPools` leaves it out; `pool()` and every flow reject its address. Such pools cannot be used with the upgraded program either. Use the pools created after the upgrade.
+- **A pool created before the upgrade is not read.** `findPools` leaves it out; `pool()` and every flow reject its address with `Invalid market monitoring account`. Use the pools created after the upgrade.
 - **New refusals, each with a `MagpiPlanError` before anything is built.** The program refuses these on chain; handle the new codes as you handle the others.
-  - `MintDecimals`: a Token-2022 mint of the pool no longer has the decimals the pool recorded (the mint was closed and created again). Quotes, swaps and every liquidity flow are refused. On chain the pool's other token can still be withdrawn and claimed; build that with `@magpi/sdk/core`.
+  - `MintDecimals`: a Token-2022 mint of the pool no longer has the decimals the pool recorded (the mint was closed and created again). Quotes, swaps, position values and every liquidity flow are refused. The program still pays out the pool's other token, but no planner here builds that yet.
   - `HookAccounts`: the transfer-hook sections passed as `tokenContext` or `hookAccounts` hold more than 12 extra accounts across both tokens.
-- An Anchor Adaptive pool whose PumpSwap anchor charges more than 6,000 bps in total fees is refused: creating it fails, and quotes and swaps on it fail with `AnchorHealth`, whose message now says so.
+- An Anchor Adaptive pool cannot be created on a PumpSwap anchor that charges more than 6,000 bps in total fees (`CreationError`, code `anchor`). The program refuses swaps on such a pool; the `AnchorHealth` message now names this cause.
 - Pool creation reports 66 more bytes of pool rent.
 
 ## 0.1.0
