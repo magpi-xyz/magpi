@@ -11,7 +11,9 @@
  */
 import {writeFileSync} from 'node:fs';
 import {Connection, PublicKey, type AccountInfo} from '@solana/web3.js';
-import {Magpi, walletTokenAddresses, tokenBalance, type Plan, type SwapQuote} from '../src/index.js';
+import {Magpi, type Plan, type SwapQuote} from '../src/index.js';
+import {walletTokenAddresses} from '../src/client/intent.js';
+import {tokenBalance} from '../src/client/tokens.js';
 
 const [name, poolArg, ownerArg, positionArg = '', baseArg = '1000000', quoteArg = '1000000'] = process.argv.slice(2);
 if (!name || !poolArg || !ownerArg || !process.env.MAGPI_RPC_URL) throw new Error('usage: MAGPI_RPC_URL=... record-snapshot.ts <name> <pool> <owner> [positionId] [baseAtoms] [quoteAtoms]');

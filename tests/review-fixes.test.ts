@@ -55,7 +55,7 @@ test('a position with no bins can still be described, claimed, redeployed and ex
   assert.ok(positionAddress(pool, OWNER, POSITION_ID).equals(redeploy.preview.position));
 });
 
-test('parked principal credit is redeployed by a recentre and offered by a withdrawal (recorded mainnet position)', async () => {
+test('parked principal credit is redeployed by a recentre and offered by a withdrawal (recorded position)', async () => {
   const f = fixture('regime-adaptive-sol-usdc');
   const magpi = new Magpi(MemoryChain.fromFixture(f).connection), target = {pool: new PublicKey(f.pool), owner: new PublicKey(f.owner), positionId: BigInt(f.positionId)};
   const {position} = await magpi.position(target);

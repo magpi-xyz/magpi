@@ -38,6 +38,6 @@ None yet. See `contrib/README.md`.
    bin. It is a pure function of its input. The SDK checks the result.
 4. **Analytics** take a `Pool`, a `Position` or decoded events and return
    plain data. They build no transaction and read nothing on their own.
-5. Test it offline: `tests/support` replays recorded mainnet pools.
+5. Test it offline: `tests/support` replays recorded pools.
 6. Open a pull request. Graduating into the package is a separate, later
    step (`contrib/README.md`).

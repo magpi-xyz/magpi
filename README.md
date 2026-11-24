@@ -109,7 +109,7 @@ contrib/          community strategies, shapes and analytics (in the repo, not t
 core/             low-level builders, decoders, previews and planners (generated; see below)
 api/              the recorded public interface; CI fails when it changes unreviewed
 examples/         runnable, read-only scripts
-tests/            unit tests, and replays of recorded mainnet pools
+tests/            unit tests, and replays of recorded pools
 tools/            checks and the fixture recorder
 ```
 
@@ -140,7 +140,7 @@ npm ci
 npm run check    # generated-core integrity, boundary scan, typecheck, tests, packaged-consumer test
 ```
 
-Tests run offline. `tests/fixtures` holds real pools recorded with `tools/record-snapshot.ts`, together with what the program paid out for a simulated swap at that moment: the SDK's quotes are checked against that payout to the atom.
+Tests run offline. `tests/fixtures` holds pools recorded with `tools/record-snapshot.ts`, together with what the program paid out for a simulated swap at that moment: the SDK's quotes are checked against that payout to the atom.
 
 ## Current limits
 

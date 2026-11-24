@@ -50,7 +50,7 @@ export function encodePolicy(p:Policy,minimum:number):Buffer {
 }
 /** Exact market allocation shared by monitoring and rent/setup planning. */
 export function marketAccountSize(policy:Policy,minimum:number):number {
-  return 322 + 1040 + encodePolicy(policy,minimum).length + (policy.kind==='regimeAdaptive'?12:0);
+  return 388 + 1040 + encodePolicy(policy,minimum).length + (policy.kind==='regimeAdaptive'?12:0);
 }
 export function identityPreimage(a:PublicKey,b:PublicKey,step:number,minimum:number,policy:Policy):Buffer {
   integer(step,500);if(step===0||a.equals(b)) throw new Error("invalid market pair/step");
