@@ -1,3 +1,6 @@
+import {MAX_HOOK_EXTRAS} from '../../core/src/market.js';
+export {MAX_HOOK_EXTRAS};
+
 /**
  * Errors a caller can act on.
  *
@@ -7,11 +10,8 @@
  * reason instead of failing on chain.
  */
 /**
- * Two limits the program enforces that the generated core does not export as
- * values: `MAX_HOOK_EXTRAS` and, for PumpSwap anchors, `MAX_TOTAL_FEE_BPS` in
- * the program source. If the program changes them, change them here only.
+ * PumpSwap anchor admission reads MAX_TOTAL_FEE_BPS in the program source.
  */
-export const MAX_HOOK_EXTRAS = 12;
 export const PUMPSWAP_MAX_TOTAL_FEE_BPS = 6_000;
 
 const EXPLANATIONS: Record<string, string> = {

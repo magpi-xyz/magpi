@@ -1,5 +1,5 @@
 {
-  "commit": "3809090c2052d02bbc506013f8fa18923b76a2ce",
+  "commit": "a7f2a17d1d6f1b3443450fa2ff80a7535b26eb19",
   "sdkPackageSha256": "6441c0d50120e0a3b78bb673d8b19ac8285019255ea58588777bd9336fba4454",
   "note": "Generated. core/ is exported from the upstream Magpi SDK at this commit; tools/check-core.mjs verifies every file against the hashes below.",
   "files": {
@@ -105,8 +105,8 @@
     },
     "core/src/market.ts": {
       "mode": "copy",
-      "upstreamSha256": "01a1fc804bcb743399c3872b6cd83e0d998b6a32644c175eb67182a0a21e76df",
-      "sha256": "8c6c0fe92770b38306abbbc26dcd5cc89ab35f00076f1cb76d404f0cdafb58c2"
+      "upstreamSha256": "5cfb6adb38fe67100a8fd13b395bdfaec542165c67c857c86649f13703d423e3",
+      "sha256": "0718e07f948ad8c65e062ecf7b4e952a7cca1ce01c5db60e7650317fb62d2469"
     },
     "core/src/page-allocation.ts": {
       "mode": "pick",
@@ -150,8 +150,8 @@
     },
     "core/src/token-hooks.ts": {
       "mode": "copy",
-      "upstreamSha256": "29853d98f94b932bc2e751b50353b791c059744ae6378d8cefc569c2842eb2e0",
-      "sha256": "8b873e8a461df1567cd99bd90e13e68410ae9194d6b6c2f525bf0ad4ef264dd6"
+      "upstreamSha256": "7275e23e7484559a29fa844a79e3b8faadeb5c7fe75ded413e74fd25dccbb0a9",
+      "sha256": "0cdf64310e8be4e8ed317f35445f49b078250018f3ecc545ad7f6224d2afb602"
     },
     "core/src/v1.ts": {
       "mode": "copy",

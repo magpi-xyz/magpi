@@ -2,7 +2,7 @@
 /** Resolve callbacks for exact gross transfer amounts. Quotes cannot predict whether
  * an arbitrary issuer hook will accept; simulate the final transaction before signing. */
 import {Connection, PublicKey, SystemProgram, type AccountMeta} from '@solana/web3.js';
-import {swapFromSnapshot,quoteTransport,type QuoteRequest,inspectMintAdmission,inspectHookMetadata,resolveHookMeta,type MarketAccount} from './market.js';
+import {assertHookExtraCount,swapFromSnapshot,quoteTransport,type QuoteRequest,inspectMintAdmission,inspectHookMetadata,resolveHookMeta,type MarketAccount} from './market.js';
 import {TOKEN_PROGRAM} from './index.js';
 
 export type HookTransfer={mint:PublicKey;source:PublicKey;destination:PublicKey;authority:PublicKey;grossAmount:bigint;epoch:bigint};
@@ -28,7 +28,7 @@ export async function resolveTransferHookAccounts(connection:Connection,t:HookTr
  }
  if(!validation.owner.equals(hook))throw Error('Invalid hook metadata owner');
  const count=inspectHookMetadata(validation.data);
- if(count>256)throw Error('Hook account count exceeds transaction capacity');
+ assertHookExtraCount(count);
  const previous=[t.source,t.mint,t.destination,t.authority,metadata].map(readonly);
  const initial=await connection.getMultipleAccountsInfo(previous.map(m=>m.pubkey),'confirmed');
  if(initial.length!==previous.length)throw Error('Incomplete hook seed account response');
@@ -57,6 +57,8 @@ export async function resolveTokenContext(connection:Connection,base:HookTransfe
  base={...base};quote={...quote};
  const section=(t:HookTransfer)=>t.grossAmount===0n?Promise.resolve([]):resolveTransferHookAccounts(connection,t);
  const [baseHook,quoteHook]=await Promise.all([section(base),section(quote)]);
+ // Each present section starts with its hook program and validation PDA.
+ assertHookExtraCount(Math.max(0, baseHook.length - 2) + Math.max(0, quoteHook.length - 2));
  const mints=await connection.getMultipleAccountsInfo([base.mint,quote.mint],'confirmed');
  if(mints.some((a,i)=>!a&&[base,quote][i].grossAmount!==0n))throw Error('Missing mint');
  if(mints.every(a=>a?.owner.equals(TOKEN_PROGRAM)))return [];
@@ -79,5 +81,6 @@ export async function swapWithHooks(connection:Connection,r:QuoteRequest,user:Pu
  const [baseHooks,quoteHooks]=await Promise.all([
   resolveTransferHookAccounts(connection,{mint:base.key,source:baseInput?userBase:r.baseVault.key,destination:baseInput?r.baseVault.key:userBase,authority:baseInput?user:r.market.key,grossAmount:baseInput?amounts.grossInput:amounts.grossOutput,epoch}),
   resolveTransferHookAccounts(connection,{mint:quote.key,source:baseInput?r.quoteVault.key:userQuote,destination:baseInput?userQuote:r.quoteVault.key,authority:baseInput?r.market.key:user,grossAmount:baseInput?amounts.grossOutput:amounts.grossInput,epoch})]);
+ assertHookExtraCount(Math.max(0, baseHooks.length - 2) + Math.max(0, quoteHooks.length - 2));
  return {...swapFromSnapshot(r,user,userBase,userQuote,[...baseHooks,...quoteHooks]),transport:amounts};
 }

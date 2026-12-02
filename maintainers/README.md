@@ -68,7 +68,7 @@ It loads the binary at the program id, creates both pools with the SDK's own pla
 
 After the upgrade, create the test pools on mainnet and record them with `tools/record-snapshot.ts`, so the fixtures are live pools again.
 
-Two limits are not in the generated core and are written once, in `src/client/errors.ts`: `MAX_HOOK_EXTRAS` and `PUMPSWAP_MAX_TOTAL_FEE_BPS`. Check them against the program source on every re-export.
+The generated core exports `MAX_HOOK_EXTRAS`. The public planners use that same constant. Check `PUMPSWAP_MAX_TOTAL_FEE_BPS` in `src/client/errors.ts` against the program source on every re-export.
 
 ## Publishing at launch
 
@@ -88,7 +88,7 @@ Before running it:
 - [ ] Re-export `core/` from the released upstream commit.
 - [ ] `npm run check` is green.
 - [ ] Read the diff of the snapshot once by eye.
-- [ ] In the snapshot, change the CI runner label to a public one (`ubuntu-latest`): forks cannot use our private runner.
+- [ ] Verify the snapshot uses the public Ubuntu CI runner so forks can run the checks.
 - [ ] Commit the snapshot with a project identity, not a personal email (this private history carries one).
 
 ## Not done here yet

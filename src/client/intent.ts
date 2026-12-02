@@ -4,11 +4,11 @@
  */
 import type {AccountMeta, PublicKey, TransactionInstruction} from '@solana/web3.js';
 import {TOKEN_PROGRAM} from '../../core/src/index.js';
-import {inspectMintAdmission, type TargetBin} from '../../core/src/market.js';
+import {inspectHookMetadata, inspectMintAdmission, type TargetBin} from '../../core/src/market.js';
 import {hookMetadataAddress} from '../../core/src/token-hooks.js';
 import {bidAsk, curve, shapeWeights, spot, type LiquidityShape} from '../shapes/index.js';
 import type {LpAsset} from '../../core/src/lp-lifecycle.js';
-import type {ChainAccount} from './accounts.js';
+import {readAccounts, type ChainAccount, type Reader} from './accounts.js';
 import type {Pool, PoolState} from './pool.js';
 import {binFromPrice, type PriceInput} from './price.js';
 import {warning, type PlanWarning} from './plan.js';
@@ -117,20 +117,32 @@ export function requireRecordedDecimals(pool: Pool, action: string): void {
  * then its extra accounts. The program finds a section by those first two
  * addresses, and so does this count.
  */
-export function requireHookExtras(pool: Pool, sections: readonly AccountMeta[], action: string): void {
+export async function requireHookExtras(connection: Reader, pool: Pool, sections: readonly AccountMeta[], action: string): Promise<void> {
   const {tokenMints, clock} = pool.context;
   if (!tokenMints || !clock || sections.length <= MAX_HOOK_EXTRAS) return;
-  let extras = sections.length, baseSection = false;
-  tokenMints.forEach((mint, side) => {
-    const hook = inspectMintAdmission(mint, clock.data.readBigUInt64LE(16)).hookProgram;
-    if (!hook) return;
-    const metadata = hookMetadataAddress(mint.key, hook);
-    const startsAt = (i: number) => Boolean(sections[i]?.pubkey.equals(hook) && sections[i + 1]?.pubkey.equals(metadata));
-    // The base section opens the list. The quote section follows it, or opens the list when base has none.
-    const present = side === 1 && baseSection ? sections.some((_, i) => i >= 2 && startsAt(i)) : startsAt(0);
-    if (present) extras -= 2;
-    if (side === 0) baseSection = present;
+  const epoch = clock.data.readBigUInt64LE(16);
+  const heads = tokenMints.map(mint => {
+    const hook = inspectMintAdmission(mint, epoch).hookProgram;
+    return hook && {hook, metadata: hookMetadataAddress(mint.key, hook)};
   });
+  const startsAt = (side: number, offset: number) => {
+    const head = heads[side];
+    return head && sections[offset]?.pubkey.equals(head.hook) && sections[offset + 1]?.pubkey.equals(head.metadata);
+  };
+  let extras = sections.length;
+  if (startsAt(0, 0)) {
+    extras -= 2;
+    // Read the base list only when a second section would change the verdict.
+    // An extra may itself be the quote hook or its metadata PDA.
+    if (heads[1] && extras > MAX_HOOK_EXTRAS && extras <= MAX_HOOK_EXTRAS + 2) {
+      const {accounts: [baseList]} = await readAccounts(connection, [heads[0]!.metadata]);
+      if (baseList?.data.length && !baseList.owner.equals(heads[0]!.hook)) throw new Error('Invalid hook metadata owner');
+      const count = baseList?.data.length ? inspectHookMetadata(baseList.data) : 0;
+      if (startsAt(1, 2 + count)) extras -= 2;
+    }
+  } else if (startsAt(1, 0)) {
+    extras -= 2;
+  }
   if (extras > MAX_HOOK_EXTRAS) throw new MagpiPlanError('HookAccounts', action);
 }
 
@@ -140,10 +152,10 @@ export function requireHookExtras(pool: Pool, sections: readonly AccountMeta[], 
  * token context (the two mints, then the hook sections), and that context is
  * within what the program accepts.
  */
-export function requireTokenContext(pool: Pool, tokenContext: AccountMeta[] | undefined, action: string): AccountMeta[] | undefined {
+export async function requireTokenContext(connection: Reader, pool: Pool, tokenContext: AccountMeta[] | undefined, action: string): Promise<AccountMeta[] | undefined> {
   requireRecordedDecimals(pool, action);
   if (!isClassic(pool) && !tokenContext) throw new Error('This pool holds a Token-2022 mint. Resolve its transfer context with `resolveTokenContext` from `@magpi/sdk/core` for the exact amounts and pass it as `tokenContext`.');
-  if (tokenContext) requireHookExtras(pool, tokenContext.slice(2), action);
+  if (tokenContext) await requireHookExtras(connection, pool, tokenContext.slice(2), action);
   return tokenContext;
 }
 

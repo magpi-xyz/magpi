@@ -182,7 +182,7 @@ export async function planSwap(connection: Reader, input: SwapInput): Promise<Pl
     spend: quote.buyBase ? {base: 0n, quote: quote.amountInAtoms} : {base: quote.amountInAtoms, quote: 0n},
     wrapSol: input.wrapSol, unwrapSol: input.unwrapSol,
   });
-  requireHookExtras(pool, input.hookAccounts ?? [], 'The swap');
+  await requireHookExtras(connection, pool, input.hookAccounts ?? [], 'The swap');
   const {instruction} = planning('The swap', () => swapFromSnapshot({...context, buyBase: quote.buyBase, input: quote.amountInAtoms, minAmountOut: quote.minAmountOutAtoms}, input.user, wallet.base.recipient, wallet.quote.recipient, input.hookAccounts ?? []));
   const warnings = [...wallet.warnings];
   if (quote.residualAtoms > 0n) warnings.push(warning('swapResidual', `${quote.residualAtoms} atoms of the offer cannot be used at a bin boundary and stay in the wallet; the swap submits ${quote.amountInAtoms}.`));

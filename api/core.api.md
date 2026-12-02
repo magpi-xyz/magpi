@@ -101,6 +101,9 @@ export function anchorCreationLimits(r: SnapshotContext, revision: bigint, epoch
 // @public (undocumented)
 export function anchorRevisionFromSnapshot(r: SnapshotContext): bigint;
 
+// @public (undocumented)
+export function assertHookExtraCount(count: number): void;
+
 // @public
 export function assessMagpiSubmission(p: {
     status: {
@@ -2009,6 +2012,9 @@ export const MAX_ACCOUNT_DATA_INCREASE = 10240;
 
 // @public (undocumented)
 export const MAX_BIN_STEP_BPS = 500;
+
+// @public
+export const MAX_HOOK_EXTRAS = 12;
 
 // @public
 export const MAX_INITIAL_PAGE_SLOTS: number;

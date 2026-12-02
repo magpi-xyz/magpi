@@ -195,12 +195,23 @@ import {existsSync as exists} from "node:fs";
 import {fileURLToPath as fileURL} from "node:url";
 import {TransactionInstruction,type AccountMeta} from "@solana/web3.js";
 const require=createRequire(import.meta.url);
+/** Program limit on resolved transfer-hook extras in one instruction, across both assets. */
+export const MAX_HOOK_EXTRAS = 12;
+export function assertHookExtraCount(count: number): void {
+  if (count > MAX_HOOK_EXTRAS) {
+    throw new Error(`TokenUnsupported: transfer hooks require ${count} extra accounts across both assets. The maximum per instruction is ${MAX_HOOK_EXTRAS}.`);
+  }
+}
 /** Quote and bind that exact snapshot context into native instruction bytes.
  * Refresh after any earlier route leg changes a source or this market. */
 export function swapFromSnapshot(r:QuoteRequest,user:PublicKey,userBase:PublicKey,userQuote:PublicKey,hookAccounts:AccountMeta[]=[]) {
   if(arguments.length>5||!Array.isArray(hookAccounts))throw Error("Swap expiry argument was removed; pass hook accounts as the fifth argument");
   const result=quoteSnapshot(r);
-  if(r.tokenMints?.some(a=>inspectMintAdmission(a,r.clock?.data.readBigUInt64LE(16)??0n).activeHook)&&!hookAccounts.length)throw Error("Transfer hook requires explicit account resolution");
+  const hookMints = (r.tokenMints ?? []).filter(mint => inspectMintAdmission(mint, r.clock?.data.readBigUInt64LE(16) ?? 0n).activeHook);
+  if (hookMints.length && !hookAccounts.length) throw Error("Transfer hook requires explicit account resolution");
+  // A successful swap moves both assets. Each active hook contributes two fixed
+  // metas (program and validation PDA), even when its extra-meta list is empty.
+  assertHookExtraCount(hookAccounts.length - 2 * hookMints.length);
   const meta=(pubkey:PublicKey,isWritable=false,isSigner=false):AccountMeta=>({pubkey,isWritable,isSigner});
   const instruction=new TransactionInstruction({programId:PROGRAM_ID,
     keys:[meta(user,false,true),meta(r.market.key,true),

@@ -75,14 +75,14 @@ test('a pool records the decimals of both mints, and its account has the size th
 });
 
 test('a pool account in the earlier layout is skipped by a listing and refused by a read, never misread', async () => {
-  // The two mainnet pools as recorded before the upgrade, next to the same pair's pool in the current layout.
+  // The three abandoned pools, next to a pool in the current layout.
   const before = fixture('pools-before-upgrade') as {accounts: Record<string, Recorded>};
   const current = fixture('regime-adaptive-sol-usdc');
   const listed = [...Object.entries(before.accounts), [current.pool, current.accounts[current.pool]] as const]
     .map(([address, a]) => ({pubkey: new PublicKey(address), account: {owner: new PublicKey(a.owner), data: Buffer.from(a.data, 'base64'), lamports: Number(a.lamports), executable: a.executable}}));
-  assert.equal(listed.length, 3);
+  assert.equal(listed.length, 4);
   const connection = {getProgramAccounts: async () => listed} as unknown as Connection;
-  const pools = await new Magpi(connection).findPools(WRAPPED_SOL_MINT, new PublicKey(decodeMarket({key: new PublicKey(current.pool), owner: PROGRAM_ID, data: listed[2].account.data}).quoteMint));
+  const pools = await new Magpi(connection).findPools(WRAPPED_SOL_MINT, new PublicKey(decodeMarket({key: new PublicKey(current.pool), owner: PROGRAM_ID, data: Buffer.from(current.accounts[current.pool].data, 'base64')}).quoteMint));
   assert.deepEqual(pools.map(p => p.address.toBase58()), [current.pool]);
   assert.equal(pools[0].state.quoteDecimals, 6);
   for (const [address, a] of Object.entries(before.accounts)) {
@@ -146,7 +146,16 @@ test('more transfer-hook extra accounts than the program resolves are refused, c
   const {chain, pool} = recordedPool();
   underToken2022(chain, pool, OWNER, 'base', baseHook); underToken2022(chain, pool, OWNER, 'quote', quoteHook);
   const magpi = new Magpi(chain.connection), target = {pool, owner: OWNER, positionId: POSITION_ID};
-  const context = (base: number | null, quote: number | null) => [readonly(BASE), readonly(QUOTE), ...(base === null ? [] : section(BASE, baseHook, base, 100)), ...(quote === null ? [] : section(QUOTE, quoteHook, quote, 150))];
+  const context = (base: number | null, quote: number | null) => {
+    if (base !== null) {
+      const data = Buffer.alloc(16 + base * 35);
+      createHash('sha256').update('spl-transfer-hook-interface:execute').digest().copy(data, 0, 0, 8);
+      data.writeUInt32LE(4 + base * 35, 8);
+      data.writeUInt32LE(base, 12);
+      chain.set({key: hookMetadataAddress(BASE, baseHook), owner: baseHook, data, lamports: 1n, executable: false});
+    }
+    return [readonly(BASE), readonly(QUOTE), ...(base === null ? [] : section(BASE, baseHook, base, 100)), ...(quote === null ? [] : section(QUOTE, quoteHook, quote, 150))];
+  };
   const half = MAX_HOOK_EXTRAS / 2;
   for (const [base, quote] of [[MAX_HOOK_EXTRAS, 0], [0, MAX_HOOK_EXTRAS], [half, half], [MAX_HOOK_EXTRAS, null], [null, MAX_HOOK_EXTRAS]] as const) {
     // At the limit the plan is built (that many accounts can take more than one packet).
@@ -159,6 +168,11 @@ test('more transfer-hook extra accounts than the program resolves are refused, c
   await assert.rejects(magpi.plan.settleFees({...target, tokenContext: context(half, half + 1)}), refused('HookAccounts', /^Settling fees would fail/));
   await assert.rejects(magpi.plan.deposit({...target, maxBaseAtoms: 10_000n, maxQuoteAtoms: 10_000n, tokenContext: context(half, half + 1)}), refused('HookAccounts', /^The deposit would fail/));
   await assert.rejects(magpi.plan.openPosition({pool, owner: OWNER, positionId: 2n, range: {below: 2, above: 2}, maxBaseAtoms: 10_000n, maxQuoteAtoms: 10_000n, tokenContext: context(half, half + 1)}), refused('HookAccounts', /^Opening the position would fail/));
+
+  // Hook lists can legitimately contain the other hook's program and validation PDA.
+  const repeatedKeys = context(MAX_HOOK_EXTRAS + 1, null);
+  repeatedKeys.splice(4, 2, readonly(quoteHook), readonly(hookMetadataAddress(QUOTE, quoteHook)));
+  await assert.rejects(magpi.plan.exit({...target, tokenContext: repeatedKeys}), refused('HookAccounts', /^The exit would fail/));
 
   // A swap takes the sections alone.
   const f = fixture('regime-adaptive-sol-usdc'), recorded = MemoryChain.fromFixture(f);

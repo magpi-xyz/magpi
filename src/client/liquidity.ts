@@ -215,8 +215,9 @@ export async function planOpenPosition(connection: Reader, input: OpenPositionIn
   const max = {base: atoms('maxBaseAtoms', input.maxBaseAtoms), quote: atoms('maxQuoteAtoms', input.maxQuoteAtoms)}, slippageBins = wholeBins('slippageBins', input.slippageBins);
   requireDeposits(pool, 'Opening the position');
   const assets = assetsOf(pool, input.owner);
+  const tokenContext = await requireTokenContext(connection, pool, input.tokenContext, 'Opening the position');
   const core = planning('Opening the position', () => corePlanOpenPosition({
-    owner: input.owner, payer, market: pool.context.market, positionId, base: assets.base, quote: assets.quote, tokenContext: requireTokenContext(pool, input.tokenContext, 'Opening the position'),
+    owner: input.owner, payer, market: pool.context.market, positionId, base: assets.base, quote: assets.quote, tokenContext,
     targets: targetsFor(input.shape, bins, pool.state.active), expectedActiveBinId: pool.state.active, maxActiveBinSlippage: slippageBins,
     maximumBase: max.base, maximumQuote: max.quote, pages: pageSnapshots(pool, pagesOfBins(bins)),
     rentForBytes: pool.rentForBytes, maximumRentLamports: input.maxRentLamports ?? U64_MAX, snapshot: previewContext(pool),
@@ -263,9 +264,10 @@ export async function planDeposit(connection: Reader, input: DepositInput): Prom
   const max = {base: atoms('maxBaseAtoms', input.maxBaseAtoms), quote: atoms('maxQuoteAtoms', input.maxQuoteAtoms)}, slippageBins = wholeBins('slippageBins', input.slippageBins);
   requireDeposits(pool, 'The deposit');
   const assets = assetsOf(pool, input.owner);
+  const tokenContext = await requireTokenContext(connection, pool, input.tokenContext, 'The deposit');
   const core = planning('The deposit', () => corePlanDeposit({
     owner: input.owner, payer, market: pool.context.market, positionId: input.positionId, position: position.account, base: assets.base, quote: assets.quote,
-    tokenContext: requireTokenContext(pool, input.tokenContext, 'The deposit'), targets: targetsFor(input.shape, bins, pool.state.active),
+    tokenContext, targets: targetsFor(input.shape, bins, pool.state.active),
     expectedActiveBinId: pool.state.active, maxActiveBinSlippage: slippageBins, maximumBase: max.base, maximumQuote: max.quote,
     pages: pageSnapshots(pool, pagesOfBins(bins)), rentForBytes: pool.rentForBytes, maximumRentLamports: input.maxRentLamports ?? U64_MAX,
     snapshot: previewContext(pool), allowEmptyPages: input.allowEmptyPages,
@@ -476,8 +478,9 @@ export async function planWithdraw(connection: Reader, input: WithdrawInput): Pr
   const drawCredit = (input.principalCredit ?? everything) && hasCredit;
   if (rows.length === 0 && !drawCredit) throw new Error(position.bins.length === 0 ? 'The position holds no liquidity to withdraw; use exit to claim its fees and close it' : 'Nothing to withdraw: the selected share of every bin rounds to zero');
   const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: 0n, quote: 0n}, unwrapSol: input.unwrapSol});
+  const tokenContext = await requireTokenContext(connection, pool, input.tokenContext, 'The withdrawal');
   const core = planning('The withdrawal', () => planPartialWithdraw({
-    owner: input.owner, market: pool.address, positionId: input.positionId, base: wallet.base, quote: wallet.quote, tokenContext: requireTokenContext(pool, input.tokenContext, 'The withdrawal'),
+    owner: input.owner, market: pool.address, positionId: input.positionId, base: wallet.base, quote: wallet.quote, tokenContext,
     pages: pagesOfBins(rows.map(row => row.id)).map(page => pageAddress(pool.address, page)), rows, ...(drawCredit ? {principalCreditBase: ALL, principalCreditQuote: ALL} : {}),
     minimumNetBase: atoms('minBaseAtoms', input.minBaseAtoms ?? 0n), minimumNetQuote: atoms('minQuoteAtoms', input.minQuoteAtoms ?? 0n), position: position.account, rentForBytes: pool.rentForBytes,
   }));
@@ -536,7 +539,7 @@ export async function planSettlePositionFees(connection: Reader, input: SettleFe
   const {pool, position} = await loadPosition(connection, input, {extra: state => walletKeys(state, input.owner)});
   if (!position) throw new Error(`Position ${input.positionId} does not exist in this pool`);
   if (compound && position.bins.length === 0) throw new Error('The position holds no bins to compound into');
-  const tokenContext = requireTokenContext(pool, input.tokenContext, 'Settling fees');
+  const tokenContext = await requireTokenContext(connection, pool, input.tokenContext, 'Settling fees');
   // Settling nothing still costs a transaction fee: say so (a fee can still accrue before it lands).
   const fees = valueOf(pool, position).fees;
   const claimable = claim === 'base' ? fees.baseAtoms : claim === 'quote' ? fees.quoteAtoms : fees.baseAtoms + fees.quoteAtoms;
@@ -593,7 +596,7 @@ export async function planExitPosition(connection: Reader, input: ExitInput): Pr
   const {pool, position} = await loadPosition(connection, input, {extra: state => walletKeys(state, input.owner)});
   if (!position) throw new Error(`Position ${input.positionId} does not exist in this pool`);
   const wallet = walletTokens({pool, owner: input.owner, payer, existing: walletAccounts(pool, input.owner), spend: {base: 0n, quote: 0n}, unwrapSol: input.unwrapSol});
-  const tokenContext = requireTokenContext(pool, input.tokenContext, 'The exit');
+  const tokenContext = await requireTokenContext(connection, pool, input.tokenContext, 'The exit');
   const minBase = atoms('minBaseAtoms', input.minBaseAtoms ?? 0n), minQuote = atoms('minQuoteAtoms', input.minQuoteAtoms ?? 0n);
   if (minBase + minQuote > 0n && position.bins.length > 64) throw new Error('minBaseAtoms and minQuoteAtoms apply to one withdrawal step; this position has more than 64 bins and is withdrawn in several steps. Omit the minimums and check the simulation, or withdraw in parts first.');
   const tooManyPages = (cause: unknown) => new Error(`This position's bins sit on ${pagesOfBins(position.bins).length} pages, more than one transaction can name. Withdraw some of the bins first (plan.withdraw with \`bins\`, a few pages at a time), then exit.`, {cause});
