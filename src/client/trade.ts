@@ -9,7 +9,7 @@
 import type {AccountMeta, PublicKey} from '@solana/web3.js';
 import {planExactIn, quoteSnapshot, swapFromSnapshot, type SnapshotContext} from '../../core/src/market.js';
 import type {Reader} from './accounts.js';
-import {walletTokenAddresses, walletTokens} from './intent.js';
+import {requireHookExtras, requireRecordedDecimals, walletTokenAddresses, walletTokens} from './intent.js';
 import {buildPlan, warning, type BuildOptions, type Plan} from './plan.js';
 import {pageOfBin, swapPages, type FundedPages} from './directory.js';
 import {loadPool, type LoadPoolOptions, type Pool, type PoolState} from './pool.js';
@@ -94,6 +94,7 @@ function quoteFrom(pool: Pool, input: SwapInput): SwapQuote & {context: Snapshot
   if (!Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 10_000) throw new Error('slippageBps must be a whole number from 0 to 10000');
   if (input.minAmountOutAtoms !== undefined && (typeof input.minAmountOutAtoms !== 'bigint' || input.minAmountOutAtoms < 0n)) throw new Error('minAmountOutAtoms must be a bigint of token atoms, 0 or more');
   if (!pool.state.swapsEnabled) throw new MagpiPlanError('Paused', 'The swap');
+  requireRecordedDecimals(pool, 'The swap');
   if (pool.context.pages.length === 0) throw new Error(buyBase
     ? 'This pool has no base liquidity at or above its active bin: there is nothing to buy.'
     : 'This pool has no quote liquidity at or below its active bin: there are no bids to sell into.');
@@ -181,6 +182,7 @@ export async function planSwap(connection: Reader, input: SwapInput): Promise<Pl
     spend: quote.buyBase ? {base: 0n, quote: quote.amountInAtoms} : {base: quote.amountInAtoms, quote: 0n},
     wrapSol: input.wrapSol, unwrapSol: input.unwrapSol,
   });
+  await requireHookExtras(connection, pool, input.hookAccounts ?? [], 'The swap');
   const {instruction} = planning('The swap', () => swapFromSnapshot({...context, buyBase: quote.buyBase, input: quote.amountInAtoms, minAmountOut: quote.minAmountOutAtoms}, input.user, wallet.base.recipient, wallet.quote.recipient, input.hookAccounts ?? []));
   const warnings = [...wallet.warnings];
   if (quote.residualAtoms > 0n) warnings.push(warning('swapResidual', `${quote.residualAtoms} atoms of the offer cannot be used at a bin boundary and stay in the wallet; the swap submits ${quote.amountInAtoms}.`));

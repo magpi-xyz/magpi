@@ -4,15 +4,17 @@
  */
 import type {AccountMeta, PublicKey, TransactionInstruction} from '@solana/web3.js';
 import {TOKEN_PROGRAM} from '../../core/src/index.js';
-import type {TargetBin} from '../../core/src/market.js';
+import {inspectHookMetadata, inspectMintAdmission, type TargetBin} from '../../core/src/market.js';
+import {hookMetadataAddress} from '../../core/src/token-hooks.js';
 import {bidAsk, curve, shapeWeights, spot, type LiquidityShape} from '../shapes/index.js';
 import type {LpAsset} from '../../core/src/lp-lifecycle.js';
-import type {ChainAccount} from './accounts.js';
+import {readAccounts, type ChainAccount, type Reader} from './accounts.js';
 import type {Pool, PoolState} from './pool.js';
 import {binFromPrice, type PriceInput} from './price.js';
 import {warning, type PlanWarning} from './plan.js';
 import {WRAPPED_SOL_MINT, associatedTokenAddress, createAssociatedTokenAccountIdempotent, tokenBalance, unwrapSol, wrapSol, TOKEN_ACCOUNT_BYTES} from './tokens.js';
 import {checkOptions} from './options.js';
+import {MAX_HOOK_EXTRAS, MagpiPlanError} from './errors.js';
 
 /** Which bins a position covers. Bin ranges are inclusive. */
 export type RangeInput =
@@ -93,10 +95,67 @@ export function targetsFor(shape: ShapeInput | undefined, bins: readonly number[
   throw new Error('shape must be spot, curve, bidAsk, a LiquidityShape or a list of {id, weight}');
 }
 
-/** A Token-2022 pool needs the caller's resolved token context; fail with instructions otherwise. */
-export function requireTokenContext(pool: Pool, tokenContext: AccountMeta[] | undefined): AccountMeta[] | undefined {
-  const classic = pool.base.program.equals(TOKEN_PROGRAM) && pool.quote.program.equals(TOKEN_PROGRAM);
-  if (!classic && !tokenContext) throw new Error('This pool holds a Token-2022 mint. Resolve its transfer context with `resolveTokenContext` from `@magpi/sdk/core` for the exact amounts and pass it as `tokenContext`.');
+const isClassic = (pool: Pool) => pool.base.program.equals(TOKEN_PROGRAM) && pool.quote.program.equals(TOKEN_PROGRAM);
+
+/**
+ * Refuse a pool whose Token-2022 mint no longer has the decimals the pool
+ * recorded when it was created. Bin prices are in the recorded atoms, so the
+ * program refuses to transfer such a token and nothing is previewed on the
+ * pool. A pair of classic mints is not checked, as in the program: a classic
+ * mint cannot be closed and created again.
+ */
+export function requireRecordedDecimals(pool: Pool, action: string): void {
+  if (!isClassic(pool) && (pool.base.decimals !== pool.state.baseDecimals || pool.quote.decimals !== pool.state.quoteDecimals)) throw new MagpiPlanError('MintDecimals', action);
+}
+
+/**
+ * Refuse more transfer-hook extra accounts than the program resolves in one
+ * instruction (`MAX_HOOK_EXTRAS`, counted across both tokens).
+ *
+ * `sections` is what the caller resolved, base token first: for each token
+ * with an active hook that moves, the hook program, its metadata account,
+ * then its extra accounts. The program finds a section by those first two
+ * addresses, and so does this count.
+ */
+export async function requireHookExtras(connection: Reader, pool: Pool, sections: readonly AccountMeta[], action: string): Promise<void> {
+  const {tokenMints, clock} = pool.context;
+  if (!tokenMints || !clock || sections.length <= MAX_HOOK_EXTRAS) return;
+  const epoch = clock.data.readBigUInt64LE(16);
+  const heads = tokenMints.map(mint => {
+    const hook = inspectMintAdmission(mint, epoch).hookProgram;
+    return hook && {hook, metadata: hookMetadataAddress(mint.key, hook)};
+  });
+  const startsAt = (side: number, offset: number) => {
+    const head = heads[side];
+    return head && sections[offset]?.pubkey.equals(head.hook) && sections[offset + 1]?.pubkey.equals(head.metadata);
+  };
+  let extras = sections.length;
+  if (startsAt(0, 0)) {
+    extras -= 2;
+    // Read the base list only when a second section would change the verdict.
+    // An extra may itself be the quote hook or its metadata PDA.
+    if (heads[1] && extras > MAX_HOOK_EXTRAS && extras <= MAX_HOOK_EXTRAS + 2) {
+      const {accounts: [baseList]} = await readAccounts(connection, [heads[0]!.metadata]);
+      if (baseList?.data.length && !baseList.owner.equals(heads[0]!.hook)) throw new Error('Invalid hook metadata owner');
+      const count = baseList?.data.length ? inspectHookMetadata(baseList.data) : 0;
+      if (startsAt(1, 2 + count)) extras -= 2;
+    }
+  } else if (startsAt(1, 0)) {
+    extras -= 2;
+  }
+  if (extras > MAX_HOOK_EXTRAS) throw new MagpiPlanError('HookAccounts', action);
+}
+
+/**
+ * The checks every flow that moves a pool's tokens shares: the mints still have
+ * their recorded decimals, a Token-2022 pool comes with the caller's resolved
+ * token context (the two mints, then the hook sections), and that context is
+ * within what the program accepts.
+ */
+export async function requireTokenContext(connection: Reader, pool: Pool, tokenContext: AccountMeta[] | undefined, action: string): Promise<AccountMeta[] | undefined> {
+  requireRecordedDecimals(pool, action);
+  if (!isClassic(pool) && !tokenContext) throw new Error('This pool holds a Token-2022 mint. Resolve its transfer context with `resolveTokenContext` from `@magpi/sdk/core` for the exact amounts and pass it as `tokenContext`.');
+  if (tokenContext) await requireHookExtras(connection, pool, tokenContext.slice(2), action);
   return tokenContext;
 }
 

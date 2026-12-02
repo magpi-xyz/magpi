@@ -1,9 +1,13 @@
 /**
- * Replays of real mainnet pools (tests/fixtures, written by tools/record-snapshot.ts).
+ * Replays of recorded pools (tests/fixtures, written by tools/record-snapshot.ts).
  *
  * Each fixture holds the raw accounts of a pool at one slot and what the
  * program paid out when one swap each way was simulated on chain at that
  * moment. The SDK's quote must equal that payout to the atom.
+ *
+ * The current recordings come from a local validator running the upgraded
+ * program, because no pool of the new layout is on mainnet yet. The external
+ * accounts in them (the mints and the anchor's pool) are mainnet data.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

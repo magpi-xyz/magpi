@@ -7,6 +7,17 @@ Each entry says what an integrator has to do, if anything.
 
 ## Unreleased
 
+**Breaking.** For the program as fixed after its November 2026 audit (upstream commit `3809090c`). Mainnet upgraded on 2 December 2026. Use newly created pools with this version. The previous layout cannot settle liquidity or swaps on the upgraded program.
+
+- **Pool accounts are 66 bytes larger** and record the decimals both mints had when the pool was created. `decodeMarket`, `Pool.state` and `findPools` return them as `baseDecimals` and `quoteDecimals`. Nothing to do unless you size or decode pool accounts yourself: use `marketAccountSize` and `decodeMarket`.
+- **A pool created before the upgrade is not read.** `findPools` leaves it out; `pool()` and every flow reject its address with `Invalid market monitoring account`. Use the pools created after the upgrade.
+- **New refusals, each with a `MagpiPlanError` before anything is built.** The program refuses these on chain; handle the new codes as you handle the others.
+  - `MintDecimals`: a Token-2022 mint of the pool no longer has the decimals the pool recorded (the mint was closed and created again). Quotes, swaps, position values and every liquidity flow are refused. The program still pays out the pool's other token, but no planner here builds that yet.
+  - The core transfer-hook resolvers and swap builders also check this limit. They report `TokenUnsupported` before returning an oversized account list or swap instruction.
+  - `HookAccounts`: the transfer-hook sections passed as `tokenContext` or `hookAccounts` hold more than 12 extra accounts across both tokens.
+- An Anchor Adaptive pool cannot be created on a PumpSwap anchor that charges more than 6,000 bps in total fees (`CreationError`, code `anchor`). The program refuses swaps on such a pool; the `AnchorHealth` message now names this cause.
+- Pool creation reports 66 more bytes of pool rent.
+
 ## 0.1.0
 
 First release.

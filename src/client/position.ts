@@ -72,6 +72,14 @@ export async function loadPosition(
   throw new IncoherentReadError(`Position ${address.toBase58()} kept changing while it was being read; retry`);
 }
 
+// Position accounts retain their layout and contain only the market address.
+// The three permanently occupied pre-upgrade markets cannot settle liquidity.
+const retiredMarkets = new Set([
+  '5rykGVFvFxeUmEe3mk9vSPhXoNcaxSMHQ4TAcYKSbVDm',
+  '9GWrXUu66v16uqZqjFcJe9wLgnwNX9B1CzcbBpfyoNxe',
+  '51hXt3JJ8YQCe1gS9MGVPFTKxCQxacgMb8dpXAwAmZ3A',
+]);
+
 /**
  * Every position an owner holds, optionally in one pool.
  * Uses `getProgramAccounts`, which some RPC providers restrict.
@@ -80,6 +88,7 @@ export async function findPositions(
   connection: Pick<Connection, 'getProgramAccounts'>,
   p: {owner: PublicKey; pool?: PublicKey},
 ): Promise<{address: PublicKey; pool: PublicKey; positionId: bigint; state: PositionState}[]> {
+  if (p.pool && retiredMarkets.has(p.pool.toBase58())) return [];
   const found = await connection.getProgramAccounts(PROGRAM_ID, {
     commitment: 'confirmed',
     filters: [{memcmp: {offset: 8, bytes: p.owner.toBase58()}}, ...(p.pool ? [{memcmp: {offset: 40, bytes: p.pool.toBase58()}}] : [])],
@@ -88,7 +97,7 @@ export async function findPositions(
   for (const {pubkey, account} of found) {
     try {
       const state = decodePosition({key: pubkey, owner: account.owner, data: Buffer.from(account.data)});
-      if (state.owner.equals(p.owner)) positions.push({address: pubkey, pool: state.market, positionId: state.positionId, state});
+      if (state.owner.equals(p.owner) && !retiredMarkets.has(state.market.toBase58())) positions.push({address: pubkey, pool: state.market, positionId: state.positionId, state});
     } catch { /* another account type with the same bytes at this offset */ }
   }
   return positions.sort((a, b) => a.pool.toBase58().localeCompare(b.pool.toBase58()) || (a.positionId < b.positionId ? -1 : 1));

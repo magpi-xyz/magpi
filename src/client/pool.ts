@@ -201,7 +201,7 @@ export async function findPools(connection: Pick<Connection, 'getProgramAccounts
   const pools: {address: PublicKey; state: PoolState}[] = [];
   for (const {pubkey, account} of found) {
     try { pools.push({address: pubkey, state: decodeMarket({key: pubkey, owner: account.owner, data: Buffer.from(account.data)})}); }
-    catch { /* another account type of the same pair (its anchor record) */ }
+    catch { /* not a pool this SDK reads: another account of the same pair (its anchor record), or a pool created under an earlier account layout */ }
   }
   return pools.sort((a, b) => a.state.step - b.state.step || a.state.minimum - b.state.minimum);
 }

@@ -7,11 +7,11 @@ import { marketAccountSize, identityPreimage, positionAccountSize, positionAddre
 export const TOKEN_2022_PROGRAM=new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb');
 const fail=()=>{throw new Error('Invalid market monitoring account');};
 export function decodeMarket(a:MarketAccount){
- const d=a.data;if(!a.owner.equals(PROGRAM_ID)||d.length<1370||!d.subarray(0,8).equals(Buffer.from([207,39,184,167,121,63,220,220])))fail();
+ const d=a.data;if(!a.owner.equals(PROGRAM_ID)||d.length<1436||!d.subarray(0,8).equals(Buffer.from([207,39,184,167,121,63,220,220])))fail();
  let o=8;const key=()=>{if(o+32>d.length)fail();const k=new PublicKey(d.subarray(o,o+32));o+=32;return k;};
  const baseMint=key(),quoteMint=key(),baseVault=key(),quoteVault=key();
  const identity=d.subarray(o,o+32);o+=32;const step=d.readUInt16LE(o);o+=2;const minimum=d.readUInt32LE(o);o+=4;
- const n=d.readUInt32LE(o);o+=4;if(![8,26].includes(n)||d.length<322+n+1040)fail();
+ const n=d.readUInt32LE(o);o+=4;if(![8,26].includes(n)||d.length<388+n+1040)fail();
  const bytes=d.subarray(o,o+n);o+=n;let policy:Policy;
  if(bytes[0]!==3&&bytes[0]!==5)fail();
  if(bytes[0]===5&&bytes[1]===1&&n===26)policy={kind:'regimeAdaptive',maxFeeRatePpb:bytes.readUInt32LE(2),filterSeconds:bytes.readUInt32LE(6),decaySeconds:bytes.readUInt32LE(10),reductionBps:bytes.readUInt16LE(14),control:bytes.readUInt32LE(16),maximumAccumulator:bytes.readUInt32LE(20),directionSameBps:bytes.readUInt16LE(24)};
@@ -24,6 +24,8 @@ export function decodeMarket(a:MarketAccount){
  const lastTimestamp=d.readBigInt64LE(o);o+=8;const volatilityInitialized=bool();
  const u64=()=>{const n=d.readBigUInt64LE(o);o+=8;return n;};
  const principalBase=u64(),principalQuote=u64(),protocolBase=u64(),protocolQuote=u64(),lpFeeBase=u64(),lpFeeQuote=u64(),baseProgram=key(),quoteProgram=key();
+ // Admitted mint decimals, then a 64-byte reserve that must be zero.
+ const baseDecimals=d[o++],quoteDecimals=d[o++];if(d.subarray(o,o+64).some(b=>b!==0))fail();o+=64;
  // Regime Adaptive tail: swap clock, then the once-per-epoch variable reference
  // (zero before initialization and on neutral markets).
  const lastSwapTimestamp=policy.kind==='regimeAdaptive'?d.readBigInt64LE(o):0n;if(policy.kind==='regimeAdaptive')o+=8;if(lastSwapTimestamp<0n)fail();
@@ -31,7 +33,7 @@ export function decodeMarket(a:MarketAccount){
  const digest=createHash('sha256').update(identityPreimage(baseMint,quoteMint,step,minimum,policy)).digest();
  const [market,expectedBump]=PublicKey.findProgramAddressSync([Buffer.from('magpi-market-v1'),digest],PROGRAM_ID);
  if(o+1040!==d.length||Buffer.compare(baseMint.toBuffer(),quoteMint.toBuffer())>=0||!market.equals(a.key)||bump!==expectedBump||!identity.equals(digest)||!baseVault.equals(vaultAddress(market,baseMint))||!quoteVault.equals(vaultAddress(market,quoteMint))||Math.abs(active)>=524288||Math.abs(referenceId)>=524288||fundedBins>1048575)fail();
- return {key:a.key,baseMint,quoteMint,baseVault,quoteVault,step,minimum,policy,active,fundedBins,swapsEnabled,depositsEnabled,referenceId,volatilityReference,volatilityAccumulator,lastTimestamp,volatilityInitialized,lastSwapTimestamp,epochReference,principalBase,principalQuote,protocolBase,protocolQuote,lpFeeBase,lpFeeQuote,baseProgram,quoteProgram};
+ return {key:a.key,baseMint,quoteMint,baseVault,quoteVault,step,minimum,policy,active,fundedBins,swapsEnabled,depositsEnabled,referenceId,volatilityReference,volatilityAccumulator,lastTimestamp,volatilityInitialized,lastSwapTimestamp,epochReference,principalBase,principalQuote,protocolBase,protocolQuote,lpFeeBase,lpFeeQuote,baseProgram,quoteProgram,baseDecimals,quoteDecimals};
 }
 /** Position account (`MGPIPS01`): 216-byte header including a 64-byte zero reserve then 92-byte entries. Fee
  * credit (whole atoms and Q128 fractions) and principal credit (principal not

@@ -196,6 +196,8 @@ export function decodeMarket(a: MarketAccount): {
     lpFeeQuote: bigint;
     baseProgram: PublicKey;
     quoteProgram: PublicKey;
+    baseDecimals: number;
+    quoteDecimals: number;
 };
 
 // @public
