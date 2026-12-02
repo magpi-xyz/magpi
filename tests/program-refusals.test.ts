@@ -12,6 +12,7 @@ import {readFileSync} from 'node:fs';
 import {PublicKey, type AccountMeta, type Connection} from '@solana/web3.js';
 import {PROGRAM_ID} from '../core/src/index.js';
 import {marketAccountSize, vaultAddress} from '../core/src/market.js';
+import {creditPosition} from '../core/tests/support/synthetic-market.js';
 import {hookMetadataAddress} from '../core/src/token-hooks.js';
 import {CreationError, Magpi, MagpiPlanError, TOKEN_2022_PROGRAM, TOKEN_PROGRAM, WRAPPED_SOL_MINT, anchorAddress, associatedTokenAddress, canonicalPair, decodeMarket, describePosition} from '../src/index.js';
 import {MAX_HOOK_EXTRAS, PUMPSWAP_MAX_TOTAL_FEE_BPS} from '../src/client/errors.js';
@@ -91,6 +92,18 @@ test('a pool account in the earlier layout is skipped by a listing and refused b
     const chain = new MemoryChain().set({key: new PublicKey(address), owner: new PublicKey(a.owner), data, lamports: BigInt(a.lamports), executable: false});
     await assert.rejects(new Magpi(chain.connection).pool(new PublicKey(address)), /Invalid market/);
   }
+});
+
+test('owner position discovery leaves out orphaned positions pointing at retired markets', async () => {
+  const retired = Object.keys(fixture('pools-before-upgrade').accounts).map(address => new PublicKey(address));
+  const current = new PublicKey(fixture('regime-adaptive-sol-usdc').pool);
+  const found = [...retired, current].map(market => {
+    const {key, ...account} = creditPosition({market, owner: OWNER, positionId: 1n, capacity: 0});
+    return {pubkey: key, account};
+  });
+  const api = new Magpi({getProgramAccounts: async () => found} as unknown as Connection);
+  assert.deepEqual((await api.findPositions({owner: OWNER})).map(position => position.pool.toBase58()), [current.toBase58()]);
+  for (const pool of retired) assert.deepEqual(await api.findPositions({owner: OWNER, pool}), []);
 });
 
 test('a Token-2022 mint whose decimals differ from the pool record stops every flow, with the reason', async () => {
