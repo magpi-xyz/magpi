@@ -81,6 +81,7 @@ test('a pool account in the earlier layout is skipped by a listing and refused b
   const listed = [...Object.entries(before.accounts), [current.pool, current.accounts[current.pool]] as const]
     .map(([address, a]) => ({pubkey: new PublicKey(address), account: {owner: new PublicKey(a.owner), data: Buffer.from(a.data, 'base64'), lamports: Number(a.lamports), executable: a.executable}}));
   assert.equal(listed.length, 4);
+  assert.equal(new Set(listed.map(pool => pool.pubkey.toBase58())).size, listed.length);
   const connection = {getProgramAccounts: async () => listed} as unknown as Connection;
   const pools = await new Magpi(connection).findPools(WRAPPED_SOL_MINT, new PublicKey(decodeMarket({key: new PublicKey(current.pool), owner: PROGRAM_ID, data: Buffer.from(current.accounts[current.pool].data, 'base64')}).quoteMint));
   assert.deepEqual(pools.map(p => p.address.toBase58()), [current.pool]);

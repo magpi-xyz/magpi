@@ -145,10 +145,11 @@ const record = (name: string, pool: PublicKey, baseAtoms: bigint, quoteAtoms: bi
     {cwd: ROOT, stdio: 'inherit', env: {...process.env, MAGPI_RPC_URL: endpoint}});
 const user = owner.publicKey;
 
+// Use immutable minimum fees distinct from the abandoned mainnet pools.
 // Anchor Adaptive, wrapped SOL against the launch token, 25 bins around the price; one trade each way leaves fees to claim.
 {
   const plan = await magpi.plan.createPool({
-    creator: user, mintA: WSOL, mintB: fair, binStepBps: 10, minFeeRatePpb: 1_000_000, feePolicy: {kind: 'anchorAdaptive', maxFeeRatePpb: 990_000_000, edgeBps: 1}, initialActiveBinId: 5716,
+    creator: user, mintA: WSOL, mintB: fair, binStepBps: 10, minFeeRatePpb: 1_000_001, feePolicy: {kind: 'anchorAdaptive', maxFeeRatePpb: 990_000_000, edgeBps: 1}, initialActiveBinId: 5716,
     deposit: {positionId: 1n, range: {lowerBin: 5704, upperBin: 5728}, maxBaseAtoms: 150_000_000n, maxQuoteAtoms: 53_500_000_000n},
   });
   const pool = plan.preview.pool;
@@ -163,7 +164,7 @@ const user = owner.publicKey;
 // pool price synced below it: it holds asks only, and its quote is parked as principal credit.
 {
   const plan = await magpi.plan.createPool({
-    creator: user, mintA: WSOL, mintB: usdc, binStepBps: 10, minFeeRatePpb: 900_000,
+    creator: user, mintA: WSOL, mintB: usdc, binStepBps: 10, minFeeRatePpb: 900_001,
     feePolicy: {kind: 'regimeAdaptive', maxFeeRatePpb: 100_000_000, filterSeconds: 30, decaySeconds: 600, reductionBps: 5000, control: 40_000, maximumAccumulator: 350_000, directionSameBps: 10_000},
     initialActiveBinId: -2440, deposit: {positionId: 1n, range: {lowerBin: -2446, upperBin: -2426}, maxBaseAtoms: 530_000_000n, maxQuoteAtoms: 2_000_000n},
   });

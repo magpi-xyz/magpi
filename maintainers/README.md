@@ -28,7 +28,7 @@ Also applied to every exported file:
 
 1. **Pricing math ships compiled.** The WASM binding contains the fee and pricing code. Its name section (the internal Rust function names) is removed in the upstream build (`scripts/build-wasm.sh`, since magpi#164). What remains readable is the exported interface and the file names of about 26 Rust source files inside panic locations (for example `crates/magpi-math/src/fee_policy.rs`); the boundary scan skips the binary. It holds no source, and the deployed program binary is public. Open question for launch: ship the binary only (current), or also open the Rust crates.
 2. **Fee defaults and presets** (`ANCHOR_ADAPTIVE_DEFAULTS`, `regimeAdaptivePreset`) are exported. They are the canonical creation tiers an integrator needs and are visible on chain in any pool that uses them. Confirm before launch; to drop them, turn `market.ts` into a `pick` with those symbols in `drop`.
-3. **Test fixtures** in `tests/fixtures` hold public chain data: the mints and the external pools our anchors read, the two mainnet pool accounts in the layout before the November 2026 upgrade, and one PumpSwap pool. The two pool recordings themselves currently come from a local validator and a key made for that run (see below); they reuse the addresses of our mainnet test pools.
+3. **Test fixtures** in `tests/fixtures` hold public chain data: the mints and the external pools our anchors read, the three mainnet pool accounts in the layout before the December 2026 upgrade, and one PumpSwap pool. The two pool recordings themselves currently come from a local validator and a key made for that run (see below); their immutable minimum fees differ from the abandoned pools, so their addresses are distinct.
 4. **`core/UPSTREAM.json`** records the upstream commit id and file hashes (no file names from the private repository).
 
 ## Re-exporting `core/`
@@ -57,7 +57,7 @@ Current export: upstream PR #169 (`3809090c`, the audit fixes), with the SDK pac
 
 ## Recording the pool fixtures
 
-`tools/record-snapshot.ts` records a live pool. The two recordings in `tests/fixtures` were instead made on a local validator, because the upgraded program is not on mainnet yet:
+`tools/record-snapshot.ts` records a live pool. The two recordings in `tests/fixtures` were instead made on a local validator, to exercise on-chain initialization and swaps on fresh pools distinct from the three abandoned mainnet accounts:
 
 ```sh
 npx tsx maintainers/record-local-fixtures.ts --program <magpi_program.so> --validator <solana-test-validator of the pinned Agave release>
@@ -66,7 +66,7 @@ npm run check
 
 It loads the binary at the program id, creates both pools with the SDK's own planners and a key generated for the run, and runs `tools/record-snapshot.ts` against it. Run it again whenever the pool layout changes before the program is live.
 
-After the upgrade, create the test pools on mainnet and record them with `tools/record-snapshot.ts`, so the fixtures are live pools again.
+After new mainnet pools exist, record them with `tools/record-snapshot.ts`, so the fixtures are live pools again.
 
 The generated core exports `MAX_HOOK_EXTRAS`. The public planners use that same constant. Check `PUMPSWAP_MAX_TOTAL_FEE_BPS` in `src/client/errors.ts` against the program source on every re-export.
 
