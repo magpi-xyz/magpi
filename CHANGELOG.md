@@ -7,6 +7,8 @@ Each entry says what an integrator has to do, if anything.
 
 ## Unreleased
 
+- Agent CLI and LP skill cover all nine unsigned planners. Openings accept mode-aware funded widths, deposits report per-bin principal and moves can retain the exact held bins.
+
 **Breaking.** For the program as fixed after its November 2026 audit (upstream commit `3809090c`). Mainnet upgraded on 2 December 2026. Use newly created pools with this version. The previous layout cannot settle liquidity or swaps on the upgraded program.
 
 - **Pool accounts are 66 bytes larger** and record the decimals both mints had when the pool was created. `decodeMarket`, `Pool.state` and `findPools` return them as `baseDecimals` and `quoteDecimals`. Nothing to do unless you size or decode pool accounts yourself: use `marketAccountSize` and `decodeMarket`.

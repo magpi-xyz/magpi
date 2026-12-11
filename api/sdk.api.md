@@ -252,6 +252,11 @@ export type DepositPreview = {
         baseAtoms: bigint;
         quoteAtoms: bigint;
     };
+    allocation: {
+        bin: number;
+        baseAtoms: bigint;
+        quoteAtoms: bigint;
+    }[];
     positionRows: number;
     unplacedBins: number[];
 };
@@ -420,7 +425,9 @@ const MAX_SHAPE_WEIGHT = 65535;
 // @public
 export type OpenPositionInput = LiquidityCommon & {
     positionId?: bigint;
-    range: RangeInput;
+    range: RangeInput | {
+        fundedBins: number | 'default';
+    };
     shape?: ShapeInput;
     maxBaseAtoms: bigint;
     maxQuoteAtoms: bigint;
@@ -727,6 +734,7 @@ export function ratioToNumber(ratio: ExactRatio): number;
 // @public
 export type RecentreInput = LiquidityCommon & {
     positionId: bigint;
+    keepRange?: boolean;
     centre?: {
         bin: number;
     } | {

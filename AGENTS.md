@@ -2,6 +2,8 @@
 
 This file is for an AI agent that drives Magpi through this SDK, or that changes this repository. It is short on purpose: the SDK does most of the work if you call it the intended way.
 
+For conversational LP requests use [the shared skill](skills/magpi-lp/SKILL.md) and [CLI inputs](docs/agent.md).
+
 ## Driving Magpi
 
 **Use one call per intent.** Every flow is a method on `magpi.plan` (see the table in README.md). Do not assemble instructions yourself, and do not chain flows to imitate another one.
