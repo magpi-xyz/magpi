@@ -36,7 +36,9 @@
     "SECURITY.md",
     "CHANGELOG.md",
     "LICENSE",
-    "docs"
+    "docs",
+    "bin",
+    "skills"
   ],
   "scripts": {
     "build": "node tools/build.mjs",
@@ -63,5 +65,8 @@
   },
   "overrides": {
     "jayson": "5.0.0"
+  },
+  "bin": {
+    "magpi": "bin/magpi.mjs"
   }
 }

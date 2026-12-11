@@ -1,5 +1,7 @@
 # Magpi SDK
 
+[Use Magpi from Claude Code, Codex or another agent](docs/agent.md).
+
 A TypeScript SDK and market-making harness for Magpi, a liquidity program on Solana that keeps liquidity in price bins and charges adaptive fees.
 
 It does three things:

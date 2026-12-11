@@ -1,0 +1,1 @@
+../../../skills/magpi-lp/SKILL.md

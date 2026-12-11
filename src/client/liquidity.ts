@@ -24,7 +24,7 @@ import type {LpAsset} from '../../core/src/lp-lifecycle.js';
 import {ComputeBudgetProgram} from '@solana/web3.js';
 import type {Reader} from './accounts.js';
 import {pagesOfBins} from './directory.js';
-import {requireRecordedDecimals, requireTokenContext, resolveRange, targetsFor, walletTokenAddresses, walletTokens, type RangeInput, type ShapeInput} from './intent.js';
+import {MAX_POSITION_BINS, requireRecordedDecimals, requireTokenContext, resolveRange, targetsFor, walletTokenAddresses, walletTokens, type RangeInput, type ShapeInput} from './intent.js';
 import {buildPlan, warning, type BuildOptions, type Plan, type PlanWarning, type RentSummary} from './plan.js';
 import {contextForPages, loadPool, type Pool, type PoolState} from './pool.js';
 import {isAbsentAccount, loadPosition, type Position} from './position.js';
@@ -132,7 +132,7 @@ const tokensFor = async (connection: Reader, pool: PublicKey, range: RangeInput 
 // The options each flow knows; anything else is refused (./options.ts).
 const OPEN_OPTIONS = keysOf<OpenPositionInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'range', 'shape', 'maxBaseAtoms', 'maxQuoteAtoms', 'slippageBins', 'wrapSol', 'unwrapSol', 'allowEmptyPages']);
 const DEPOSIT_OPTIONS = keysOf<DepositInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'range', 'shape', 'maxBaseAtoms', 'maxQuoteAtoms', 'slippageBins', 'wrapSol', 'unwrapSol', 'allowEmptyPages']);
-const RECENTRE_OPTIONS = keysOf<RecentreInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'centre', 'range', 'shape', 'syncPoolPrice', 'compoundFees', 'slippageBins', 'allowEmptyPages']);
+const RECENTRE_OPTIONS = keysOf<RecentreInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'centre', 'range', 'keepRange', 'shape', 'syncPoolPrice', 'compoundFees', 'slippageBins', 'allowEmptyPages']);
 const WITHDRAW_OPTIONS = keysOf<WithdrawInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'bins', 'percent', 'principalCredit', 'minBaseAtoms', 'minQuoteAtoms', 'unwrapSol']);
 const SETTLE_OPTIONS = keysOf<SettleFeesInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'claim', 'compound', 'slippageBins', 'unwrapSol']);
 const EXIT_OPTIONS = keysOf<ExitInput>()(['pool', 'owner', 'payer', 'maxRentLamports', 'tokenContext', 'microLamports', 'recentBlockhash', 'computeUnitLimit', 'positionId', 'minBaseAtoms', 'minQuoteAtoms', 'unwrapSol']);
@@ -148,7 +148,7 @@ function checkCentre(centre: unknown): void {
 export type OpenPositionInput = LiquidityCommon & {
   /** Default: the lowest position id (0..7) the owner does not use in this pool. */
   positionId?: bigint;
-  range: RangeInput;
+  range: RangeInput | {fundedBins: number | 'default'};
   /** Default `spot`. */
   shape?: ShapeInput;
   /** The most base and quote atoms that may leave the wallet. Bins above the active bin take base, bins below take quote. */
@@ -175,6 +175,8 @@ export type DepositPreview = {
   range: BinRange | null;
   /** Atoms that leave the wallet. */
   deposit: {baseAtoms: bigint; quoteAtoms: bigint};
+  /** Principal added by this plan per funded bin, in token atoms. */
+  allocation: {bin: number; baseAtoms: bigint; quoteAtoms: bigint}[];
   /** Rows the position holds after the deposit. */
   positionRows: number;
   /** Requested bins that receive nothing at the current price. */
@@ -189,8 +191,23 @@ function depositPreview(pool: Pool, owner: PublicKey, positionId: bigint, core: 
     positionId, position: positionAddress(pool.address, owner, positionId),
     range: describeBins(pool, placed),
     deposit: {baseAtoms: debit(core.preview?.walletBaseDelta), quoteAtoms: debit(core.preview?.walletQuoteDelta)},
+    allocation: rows.filter(row => row.shares > 0n).map(row => ({bin: row.id, baseAtoms: row.principalBase, quoteAtoms: row.principalQuote})),
     positionRows: core.rows.requiredRows, unplacedBins: core.previewUnplacedTargets,
   };
+}
+
+/** Resolve the opening width against the same state used to build the plan. */
+export function openingBins(state: Pick<PoolState, 'policy' | 'active'>, base: bigint, quote: bigint, width: number | 'default'): number[] {
+  const both = base > 0n && quote > 0n;
+  if (base <= 0n && quote <= 0n) throw new Error('Supply at least one pool token');
+  const anchor = state.policy.kind === 'anchorAdaptive';
+  if (!anchor && state.policy.kind !== 'regimeAdaptive') throw new Error('Unknown pool fee mode');
+  const count = width === 'default' ? (anchor ? (both ? 10 : 5) : (both ? 69 : 34)) : width;
+  if (!Number.isSafeInteger(count) || count < (both ? 2 : 1) || count > MAX_POSITION_BINS) throw new Error('Invalid funded bin count');
+  // An odd two-sided Regime range includes the active bin. Anchor treats it as a marker.
+  const centre = both && !anchor && count % 2 === 1;
+  const below = both ? Math.floor(count / 2) : quote > 0n ? count : 0;
+  return Array.from({length: count}, (_, i) => state.active + i - below + (i >= below && !centre ? 1 : 0));
 }
 
 /**
@@ -201,17 +218,23 @@ function depositPreview(pool: Pool, owner: PublicKey, positionId: bigint, core: 
 export async function planOpenPosition(connection: Reader, input: OpenPositionInput): Promise<Plan<OpenPositionPreview>> {
   checkOptions(input, OPEN_OPTIONS, 'plan.openPosition');
   const payer = input.payer ?? input.owner;
-  const tokens = await tokensFor(connection, input.pool, input.range);
+  const range = input.range;
+  const tokens = range && 'fundedBins' in range ? null : await tokensFor(connection, input.pool, range);
+  const binsFor = (state: PoolState, priceTokens = tokens) => {
+    if (!range || !('fundedBins' in range)) return resolveRange(range, state, priceTokens ?? undefined);
+    checkOptions(range, ['fundedBins'], 'opening range');
+    return openingBins(state, input.maxBaseAtoms, input.maxQuoteAtoms, range.fundedBins);
+  };
   const candidates = input.positionId === undefined ? Array.from({length: 8}, (_, i) => BigInt(i)) : [input.positionId];
   const pool = await loadPool(connection, input.pool, {
     ...(tokens ? {anchor: tokens.anchor} : {}),
-    pages: state => pagesOfBins(resolveRange(input.range, state, tokens ?? undefined)),
+    pages: state => pagesOfBins(binsFor(state)),
     extra: state => [...walletKeys(state, input.owner), ...candidates.map(id => positionAddress(input.pool, input.owner, id))],
   });
   const at = (id: bigint) => pool.extras.get(positionAddress(input.pool, input.owner, id).toBase58()) ?? null;
   const positionId = candidates.find(id => isAbsentAccount(at(id)));
   if (positionId === undefined) throw new Error(input.positionId === undefined ? 'Position ids 0..7 are all in use in this pool; pass a positionId' : `Position ${input.positionId} already exists in this pool; use deposit to add to it`);
-  const bins = resolveRange(input.range, pool.state, pool);
+  const bins = binsFor(pool.state, pool);
   const max = {base: atoms('maxBaseAtoms', input.maxBaseAtoms), quote: atoms('maxQuoteAtoms', input.maxQuoteAtoms)}, slippageBins = wholeBins('slippageBins', input.slippageBins);
   requireDeposits(pool, 'Opening the position');
   const assets = assetsOf(pool, input.owner);
@@ -286,6 +309,8 @@ export async function planDeposit(connection: Reader, input: DepositInput): Prom
 /** What `plan.recentre` takes: a position and, optionally, a new range, shape or centre. One move, no tokens leave the position. */
 export type RecentreInput = LiquidityCommon & {
   positionId: bigint;
+  /** Redistribute over exactly the currently held bin ids, including gaps. */
+  keepRange?: boolean;
   /** Where the range is centred. Default: the pool's active bin. */
   centre?: {bin: number} | {price: PriceInput; inverse?: boolean};
   /** The new bins. `below`/`above` are counted from the centre. Default: as many bins as the position holds now, split evenly around the centre. */
@@ -334,6 +359,7 @@ export type RecentrePreview = {
  */
 export async function planRecentrePosition(connection: Reader, input: RecentreInput): Promise<Plan<RecentrePreview>> {
   checkOptions(input, RECENTRE_OPTIONS, 'plan.recentre'); checkCentre(input.centre);
+  if (input.keepRange && (input.range || input.centre || input.syncPoolPrice)) throw new Error('keepRange cannot move the range or sync the price');
   const payer = input.payer ?? input.owner;
   const needTokens = isPriceRange(input.range) || (input.centre !== undefined && 'price' in input.centre);
   const tokens = needTokens ? await loadPool(connection, input.pool, {pages: 'none'}) : null;
@@ -346,7 +372,7 @@ export async function planRecentrePosition(connection: Reader, input: RecentreIn
       : binFromPrice({base: tokens!.base, quote: tokens!.quote, state}, input.centre.price, 'nearest', {inverse: input.centre.inverse});
     if (!input.range && held.length === 0) throw new Error('The position holds no bins: give a range to place its principal credit in');
     const below = Math.floor((held.length - 1) / 2);
-    const targetIds = input.range ? resolveRange(input.range, {active: centre, step: state.step}, tokens ?? undefined) : resolveRange({below, above: held.length - 1 - below, centre}, state);
+    const targetIds = input.keepRange ? held : input.range ? resolveRange(input.range, {active: centre, step: state.step}, tokens ?? undefined) : resolveRange({below, above: held.length - 1 - below, centre}, state);
     const sync = input.syncPoolPrice && centre !== state.active ? {targetActiveBinId: centre} : undefined;
     return {
       centre, ...(sync ? {sync} : {}), positionId: input.positionId, expectedActiveBinId: state.active, maxActiveBinSlippage: sync ? 0 : slippageBins,
